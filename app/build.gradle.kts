@@ -11,8 +11,8 @@ android {
         applicationId = "com.campdf.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3140
-        versionName = "3.14.0"
+        versionCode = 3141
+        versionName = "3.14.1"
         resourceConfigurations += listOf("en", "si", "ta")
     }
 

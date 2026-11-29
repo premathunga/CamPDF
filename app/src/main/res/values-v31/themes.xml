@@ -8,5 +8,7 @@
         <item name="android:windowSplashScreenBackground">@color/splash_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_anim</item>
         <item name="android:windowSplashScreenAnimationDuration">1000</item>
+        <!-- v3.14.1 "100% offline · your documents stay on this phone" under the icon (en / si / ta) -->
+        <item name="android:windowSplashScreenBrandingImage">@drawable/splash_branding</item>
     </style>
 </resources>

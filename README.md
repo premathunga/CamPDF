@@ -451,3 +451,9 @@ Measured on the 63 real document photos and 35 background photos used throughout
   dot pops in and "clicks" like a camera shutter with a flash ring - about 1 s; on a cold start the first frame
   waits for it (`MainActivity.holdSplash`). Android 8-11 show the dark background only.
 - The same icon (`brand_logo.xml`) replaces the old logo in the home header and on the welcome screen.
+
+## v3.14.1 - splash text
+- The splash (Android 12+) shows **"● 100% offline · your documents stay on this phone"** under the animated icon
+  (English, Sinhala, Tamil - `drawable[-si|-ta]/splash_branding.xml`, the system's branding image slot). The
+  words are outlines made from Roboto / Noto Sans (OFL), so no font file ships; regenerate with
+  `tools/brand/brand_text.py`.
