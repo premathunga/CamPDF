@@ -408,3 +408,26 @@ Measured on the 63 real document photos and 35 background photos used throughout
   the thumbnail), and the Scan / Import buttons sit on a fade so the list no longer shows through.
 - PDF created screen fits on one screen: smaller check badge and cards; Share and Save / Open / Lock are fixed at
   the bottom above the navigation bar (before, Save / Open went under it and needed scrolling).
+
+## v3.12.2 - "PDF created" screen, new layout
+- Laid out like the user's design (app colours unchanged): a tilted check tile with a soft glow, "PDF created
+  successfully!" + "Your document is ready to use", a compact document card (thumbnail, name, pages · size · time,
+  round rename button), High / Balanced / Compact as one segmented control (Sharpest / Best pick / Smallest),
+  three equal tiles Save / Open / Lock with tinted icons, and one large gradient **Share PDF** button.
+
+## v3.13.0 - folders, recycle bin, share a folder as ZIP
+- **Folders** (All documents): chips under the search (All · Letters 12 · ID copies 5 · Unsorted · + Folder) filter
+  the list; each folder has a name, one of 7 colours and 8 icons. The **Folders** screen (folder button in the top
+  bar) shows storage per folder, edits / deletes folders (keep the documents as Unsorted, or bin them too) and
+  shares a whole folder. A scan / import started while a folder is chosen is saved into that folder.
+  Folders are labels in `docs/.library` (plain text, `Library.kt`): the PDFs do not move, so backup / export /
+  viewer are unchanged and moving is instant.
+- **Select several** -> a floating bar: **Move** (to a folder, Unsorted or a new folder made on the spot), **ZIP**,
+  **Merge**, **Share**, **Delete**; Pin / Print at the top. Each document's menu has Move to folder and Pin.
+- **Share as ZIP / one PDF** (a folder or a selection): ZIP of the PDFs or all pages joined, optionally smaller
+  (as Compress) and with an AES-256 password on every PDF (a ZIP password would need a library and is weak).
+  Share, or save to the phone. Made on the phone (`java.util.zip`), nothing goes online.
+- **Recycle bin**: Delete now moves documents to the bin for 30 days (restore, delete for good, empty); older ones
+  are removed at start.
+- **List / grid** view (remembered) and groups Pinned / Today / This week / This month / Older (newest-first order).
+- Tested on the PC: `tools/jvmtest/LibraryTest.kt` (folders, pins, rename, bin, restore, purge, ZIP names) - all pass.

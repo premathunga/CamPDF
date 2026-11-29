@@ -4,7 +4,10 @@ import java.io.File
 
 enum class FilterMode { ORIGINAL, LIGHTEN, ENHANCE, NO_SHADOW, BW, MAGIC }
 
-enum class Screen { Welcome, Home, Viewer, Camera, Crop, Review, SignPad, SignPlace, Export, Settings, PageTool, IdIntro, Tools, Documents }
+/** v3.13 the "Unsorted" chip on All documents (documents that are in no folder). */
+const val UNSORTED = "~unsorted"
+
+enum class Screen { Welcome, Home, Viewer, Camera, Crop, Review, SignPad, SignPlace, Export, Settings, PageTool, IdIntro, Tools, Documents, Folders, Trash }
 
 /** v3.6 page tools on a saved document: pick pages to extract, or tap pages in their new order. */
 enum class PageToolMode { EXTRACT, REORDER }
@@ -39,5 +42,8 @@ data class DocItem(
     val pages: Int,
     val size: Long,
     val modified: Long,
-    val thumb: File?
+    val thumb: File?,
+    // v3.13: folder id (null = Unsorted) and pinned to the top
+    val folder: String? = null,
+    val pinned: Boolean = false
 )

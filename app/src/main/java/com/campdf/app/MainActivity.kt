@@ -221,6 +221,8 @@ private fun Root(vm: AppViewModel) {
             Screen.Welcome -> WelcomeScreen { vm.completeWelcome() }
             Screen.Home -> HomeScreen(vm)
             Screen.Documents -> HomeScreen(vm, full = true)
+            Screen.Folders -> com.campdf.app.ui.FoldersScreen(vm)
+            Screen.Trash -> com.campdf.app.ui.TrashScreen(vm)
             Screen.Viewer -> ViewerScreen(vm)
             Screen.Camera -> CameraScreen(vm)
             Screen.Crop -> CropScreen(vm)

@@ -13,3 +13,5 @@ Detection only, many photos at once (writes <name>_quad.jpg into outDir, prints 
 Keep real test photos in /tune (git-ignored) - never commit private documents.
 Note: the EXIF stub ignores orientation, so pass photos that are already upright.
   Optional network: add -Dmodel=tools/ml/pagenet.bin (Detect.kt / Main.kt); -Dnonet=1 disables it.
+Folders / recycle bin / ZIP (v3.13):
+  kotlinc app/src/main/java/com/campdf/app/Library.kt tools/jvmtest/LibraryTest.kt -include-runtime -d lib.jar && java -jar lib.jar

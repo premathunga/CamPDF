@@ -38,6 +38,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("sort_mode", 0)
         set(v) { sp.edit().putInt("sort_mode", v).apply() }
 
+    /** v3.13 All documents shown as a grid of page previews (false = list). */
+    var gridView: Boolean
+        get() = sp.getBoolean("grid_view", false)
+        set(v) { sp.edit().putBoolean("grid_view", v).apply() }
+
     /** v3.7 ID screen: last kind (IdKind ordinal), watermark on/off and the last purpose typed. */
     var idKind: Int
         get() = sp.getInt("id_kind", 0)

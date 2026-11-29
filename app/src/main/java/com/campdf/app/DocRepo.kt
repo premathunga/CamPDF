@@ -13,13 +13,17 @@ import java.util.Locale
 class DocRepo(private val ctx: Context) {
     val dir: File = File(ctx.filesDir, "docs").apply { mkdirs() }
     val signatureFile = File(ctx.filesDir, "signature.png")
+    /** v3.13 folders + pins (docs/.library) and the 30-day recycle bin (filesDir/trash). */
+    val library = Library(File(dir, ".library"))
+    val trash = Trash(File(ctx.filesDir, "trash"))
 
     fun list(): List<DocItem> {
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".pdf") } ?: return emptyList()
         return files.map { f ->
             val pages = File(dir, f.name + ".pages").takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: 0
             val thumb = File(dir, f.name + ".jpg").takeIf { it.exists() }
-            DocItem(f, f.nameWithoutExtension, pages, f.length(), f.lastModified(), thumb)
+            DocItem(f, f.nameWithoutExtension, pages, f.length(), f.lastModified(), thumb,
+                library.folderOf(f.name), library.isPinned(f.name))
         }.sortedByDescending { it.modified }
     }
 
@@ -57,13 +61,28 @@ class DocRepo(private val ctx: Context) {
         if (!file.renameTo(dest)) return file
         File(dir, file.name + ".pages").renameTo(File(dir, dest.name + ".pages"))
         File(dir, file.name + ".jpg").renameTo(File(dir, dest.name + ".jpg"))
+        library.rename(file.name, dest.name)
         return dest
     }
 
+    /** Deletes for good (no recycle bin). */
     fun delete(file: File) {
         file.delete()
         File(dir, file.name + ".pages").delete()
         File(dir, file.name + ".jpg").delete()
+        library.forget(file.name)
+    }
+
+    /** v3.13: "Delete" from the lists moves the document to the recycle bin (kept 30 days). */
+    fun moveToBin(file: File) {
+        val (folder, pinned) = library.forget(file.name)
+        if (!trash.moveIn(dir, file, folder, pinned)) delete(file)
+    }
+
+    fun restore(item: TrashItem): File? {
+        val f = trash.restore(item, dir) ?: return null
+        library.restore(f.name, item.folder, item.pinned)
+        return f
     }
 
     fun uri(file: File): Uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", file)

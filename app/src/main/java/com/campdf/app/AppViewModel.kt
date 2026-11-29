@@ -48,6 +48,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // library
     var docs by mutableStateOf<List<DocItem>>(emptyList())
+    // v3.13 folders, recycle bin, list / grid
+    var folders by mutableStateOf<List<Folder>>(emptyList())
+    var trashItems by mutableStateOf<List<TrashItem>>(emptyList())
+    /** Folder chip chosen on All documents: null = all, [UNSORTED] = no folder, else a folder id. */
+    var docFilter by mutableStateOf<String?>(null)
+    var gridView by mutableStateOf(prefs.gridView)
+    /** Folder a new scan / import is saved into (set when it is started from a folder on All documents). */
+    var newDocFolder: String? = null
     var exported by mutableStateOf<DocItem?>(null)
 
     // ui state
@@ -77,7 +85,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // v3.5: password-locked copies are only kept until the next start (they were shared / saved already)
         viewModelScope.launch(Dispatchers.IO) {
             lockedDir().listFiles()?.forEach { it.delete() }
-            exportDir().listFiles()?.forEach { it.delete() }
+            exportDir().listFiles()?.forEach { it.deleteRecursively() }
+            // v3.13: documents in the recycle bin longer than 30 days are deleted for good
+            runCatching { repo.trash.purge() }
         }
         refreshDocs()
         restoreSession()
@@ -138,7 +148,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Screen.PageTool -> { closePageTool(); screen = Screen.Home }
             Screen.IdIntro -> screen = Screen.Home
             Screen.Tools -> screen = Screen.Home
-            Screen.Documents -> screen = Screen.Home
+            Screen.Documents -> { docFilter = null; screen = Screen.Home }
+            Screen.Folders -> screen = Screen.Documents
+            Screen.Trash -> screen = Screen.Folders
             else -> Unit
         }
     }
@@ -227,23 +239,142 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshDocs() {
-        viewModelScope.launch { docs = withContext(Dispatchers.IO) { repo.list() } }
-    }
-
-    fun deleteDoc(doc: DocItem) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { repo.delete(doc.file) }
-            refreshDocs()
+            val (d, f) = withContext(Dispatchers.IO) {
+                val l = repo.list()
+                repo.library.prune(l.map { it.file.name }.toSet())
+                l to repo.library.folders
+            }
+            docs = d
+            folders = f
+            if (docFilter != null && docFilter != UNSORTED && f.none { it.id == docFilter }) docFilter = null
         }
     }
 
-    /** v3.4: deletes several documents at once (multi-select on the home screen). */
+    /** v3.13: delete = move to the recycle bin (kept 30 days, can be restored). */
+    fun deleteDoc(doc: DocItem) = deleteDocs(listOf(doc))
+
+    /** v3.4: deletes several documents at once (multi-select); v3.13 into the recycle bin. */
     fun deleteDocs(list: List<DocItem>) {
         if (list.isEmpty()) return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { list.forEach { repo.delete(it.file) } }
+            withContext(Dispatchers.IO) { list.forEach { repo.moveToBin(it.file) } }
+            message = str(R.string.moved_to_bin, list.size)
             refreshDocs()
         }
+    }
+
+    // ---------- v3.13 folders, pins, recycle bin, ZIP ----------
+
+    private fun libraryOp(work: () -> Unit) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching(work) }
+            refreshDocs()
+        }
+    }
+
+    /** New folder; [moveDocs] go straight into it (the "Move to -> New folder" sheet). */
+    fun createFolder(name: String, color: Int, icon: Int, moveDocs: List<DocItem> = emptyList()) = libraryOp {
+        val f = repo.library.addFolder(name, color, icon)
+        if (moveDocs.isNotEmpty()) repo.library.setFolder(moveDocs.map { it.file.name }, f.id)
+    }
+
+    fun editFolder(id: String, name: String, color: Int, icon: Int) = libraryOp { repo.library.editFolder(id, name, color, icon) }
+
+    /** Removes a folder; its documents become Unsorted, or go to the recycle bin with [deleteDocs]. */
+    fun deleteFolder(id: String, deleteDocs: Boolean) {
+        val inside = docs.filter { it.folder == id }
+        libraryOp {
+            if (deleteDocs) inside.forEach { repo.moveToBin(it.file) }
+            repo.library.deleteFolder(id)
+        }
+    }
+
+    /** [folderId] null = Unsorted. */
+    fun moveDocs(list: List<DocItem>, folderId: String?) {
+        if (list.isEmpty()) return
+        libraryOp { repo.library.setFolder(list.map { it.file.name }, folderId) }
+        val name = folders.firstOrNull { it.id == folderId }?.name ?: str(R.string.unsorted)
+        message = str(R.string.moved_to_folder, list.size, name)
+    }
+
+    fun setPinned(list: List<DocItem>, pinned: Boolean) {
+        if (list.isEmpty()) return
+        libraryOp { repo.library.setPinned(list.map { it.file.name }, pinned) }
+    }
+
+    fun updateGridView(v: Boolean) { gridView = v; prefs.gridView = v }
+
+    fun loadTrash() {
+        viewModelScope.launch { trashItems = withContext(Dispatchers.IO) { repo.trash.list() } }
+    }
+
+    fun restoreFromBin(items: List<TrashItem>) {
+        viewModelScope.launch {
+            val n = withContext(Dispatchers.IO) { items.count { runCatching { repo.restore(it) }.getOrNull() != null } }
+            message = str(R.string.restored_n, n)
+            loadTrash()
+            refreshDocs()
+        }
+    }
+
+    fun deleteForever(items: List<TrashItem>) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { items.forEach { runCatching { repo.trash.deleteForever(it) } } }
+            loadTrash()
+        }
+    }
+
+    fun emptyBin() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { repo.trash.empty() } }
+            loadTrash()
+        }
+    }
+
+    /**
+     * Several documents as one file to share or save: a ZIP of the PDFs ([asZip]) or all pages in one PDF.
+     * [smaller] compresses the pages (as Tools -> Compress), [password] locks every PDF with AES-256 (a ZIP
+     * password would need a library and is weak, so the PDFs inside are locked instead). Made on the phone only;
+     * the file is in export/bundle (cleared at the next start) and handed to [then].
+     */
+    fun makeBundle(list: List<DocItem>, title: String, asZip: Boolean, smaller: Boolean, password: String?, then: (File) -> Unit) {
+        if (list.isEmpty()) return
+        tool({
+            val out = File(exportDir(), "bundle").apply { deleteRecursively(); mkdirs() }
+            val work = File(cache, "bundle_work").apply { deleteRecursively(); mkdirs() }
+            try {
+                val stamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                val base = repo.sanitize(title).replace(' ', '_') + "_" + stamp
+                var n = 0
+                fun prepared(src: File, name: String): File {
+                    var f = src
+                    if (smaller) {
+                        val small = File(work, "s${n++}.pdf")
+                        SmallSource(openPages(f), 1600, 70).use { PdfDoc.write(small, it) }
+                        f = small
+                    }
+                    if (!password.isNullOrEmpty()) {
+                        val locked = File(work, "l${n++}.pdf")
+                        PdfCrypt.lock(f, locked, password)
+                        f = locked
+                    }
+                    return f
+                }
+                if (asZip) {
+                    val zip = File(out, "$base.zip")
+                    Zipper.zip(zip, list.map { d -> (repo.sanitize(d.name) + ".pdf") to prepared(d.file, d.name) })
+                    zip
+                } else {
+                    val joined = File(work, "joined.pdf")
+                    ConcatSource(list.map { openPages(it.file) }).use { PdfDoc.write(joined, it) }
+                    val f = prepared(joined, base)
+                    File(out, "$base.pdf").also { f.copyTo(it, overwrite = true) }
+                }
+            } finally {
+                work.deleteRecursively()
+            }
+        }, then)
     }
 
     fun renameDoc(doc: DocItem, name: String) {
@@ -592,6 +723,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val thumbBitmap = if (kind != null) IdCard.sheet(snapshot.take(kind.perSheet), 40, kind, idWatermark)
                         else Imaging.pageBitmap(snapshot[0], 360)
                     try { repo.writeMeta(file, nPages, thumbBitmap) } finally { thumbBitmap?.recycle() }
+                    // v3.13: a scan started from a folder on All documents is saved into that folder
+                    if (editing == null) newDocFolder?.let { id -> repo.library.setFolder(listOf(file.name), id) }
                     DocItem(
                         file, file.nameWithoutExtension, nPages, file.length(), file.lastModified(),
                         File(repo.dir, file.name + ".jpg").takeIf { it.exists() }
@@ -940,6 +1073,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun finish() {
         clearSession()
+        newDocFolder = null
         exported = null
         showDiscard = false
         screen = Screen.Home
