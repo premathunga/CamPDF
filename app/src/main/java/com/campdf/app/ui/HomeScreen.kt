@@ -64,6 +64,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.campdf.app.UNSORTED
+import com.campdf.app.Folder
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.focus.focusRequester
@@ -98,6 +114,10 @@ fun HomeScreen(vm: AppViewModel, full: Boolean = false) {
     // v3.4 multi-select: long-press a document to start, tap to add / remove, then share or delete them together
     val selected = remember { mutableStateListOf<String>() }
     var deleteSelected by remember { mutableStateOf(false) }
+    // v3.13 folders: move sheet, ZIP / one-PDF sheet, new folder
+    var moveDocs by remember { mutableStateOf<List<DocItem>?>(null) }
+    var bundleDocs by remember { mutableStateOf<List<DocItem>?>(null) }
+    var newFolderOpen by remember { mutableStateOf(false) }
     val selecting = selected.isNotEmpty()
     BackHandler(enabled = selecting) { selected.clear() }
     fun toggle(doc: DocItem) {
@@ -117,11 +137,16 @@ fun HomeScreen(vm: AppViewModel, full: Boolean = false) {
     val tools = rememberTools(vm, all)
     // v3.12: home shows the newest few; "See all" opens the full list. A search always looks through everything.
     val recent = remember(vm.docs) { vm.docs.sortedByDescending { it.modified }.take(RECENT_COUNT) }
+    // v3.13: the folder chip filters All documents (a search looks through the chosen folder)
+    val filter = vm.docFilter
+    val inFolder = if (!full || filter == null) all else all.filter { (it.folder ?: UNSORTED) == filter }
     val list = when {
         !full -> recent
-        query.isNotBlank() -> all.filter { it.name.contains(query, ignoreCase = true) }
-        else -> all
+        query.isNotBlank() -> inFolder.filter { it.name.contains(query, ignoreCase = true) }
+        // pinned documents first
+        else -> inFolder.filter { it.pinned } + inFolder.filterNot { it.pinned }
     }
+    val folderById = remember(vm.folders) { vm.folders.associateBy { it.id } }
     // v3.12: the search lives on the All documents screen; the home search button opens it with the keyboard up
     val searchFocus = remember { FocusRequester() }
     LaunchedEffect(full) {
@@ -155,25 +180,22 @@ fun HomeScreen(vm: AppViewModel, full: Boolean = false) {
                         val keys = list.map { it.file.name }
                         if (keys.all { it in selected }) selected.removeAll(keys) else keys.forEach { if (it !in selected) selected.add(it) }
                     }) { Icon(Icons.Rounded.SelectAll, stringResource(R.string.select_all), tint = c.onSurface) }
-                    if (selected.size >= 2) {
-                        // v3.6: merge the selected documents (in list order) into a new one
-                        IconButton(onClick = { vm.mergeDocs(selectedDocs); selected.clear() }) {
-                            Icon(Icons.Rounded.FileCopy, stringResource(R.string.tool_merge), tint = c.onSurface)
-                        }
+                    // v3.13: pin / unpin (merge, share, move, ZIP and delete are in the bar at the bottom)
+                    val allPinned = selectedDocs.isNotEmpty() && selectedDocs.all { it.pinned }
+                    IconButton(onClick = { vm.setPinned(selectedDocs, !allPinned); selected.clear() }) {
+                        Icon(if (allPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, stringResource(if (allPinned) R.string.unpin else R.string.pin), tint = c.onSurface)
                     }
                     // v3.8: print the selected documents (several are printed as one job)
                     IconButton(onClick = { vm.printDocs(selectedDocs) { f, name -> printPdf(ctx, f, name) } }) {
                         Icon(Icons.Rounded.Print, stringResource(R.string.tool_print), tint = c.onSurface)
                     }
-                    IconButton(onClick = { sharePdfs(ctx, vm, selectedDocs.map { it.file }) }) {
-                        Icon(Icons.Rounded.Share, stringResource(R.string.share), tint = c.primary)
-                    }
-                    IconButton(onClick = { deleteSelected = true }) {
-                        Icon(Icons.Rounded.Delete, stringResource(R.string.delete), tint = c.error)
-                    }
                 }
             } else if (full) {
                 ScreenTopBar(stringResource(R.string.all_documents), onBack = { vm.onBack() }) {
+                // v3.13: folders (manage, share a folder, recycle bin)
+                IconButton(onClick = { vm.screen = Screen.Folders }) {
+                    Icon(Icons.Rounded.FolderOpen, stringResource(R.string.folders), tint = c.onSurface)
+                }
                 // v3.4.3: sort the list by date / name / size (remembered)
                 Box {
                     IconButton(onClick = { sortMenu = true }) {
@@ -250,6 +272,25 @@ fun HomeScreen(vm: AppViewModel, full: Boolean = false) {
                 ),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(searchFocus)
             )
+            if (full) {
+                FolderChips(vm, all) { newFolderOpen = true }
+                // count + list / grid switch
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.n_docs, list.size), fontSize = 12.sp, color = c.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(c.surfaceContainerHigh).padding(3.dp)) {
+                        listOf(false to Icons.Rounded.ViewAgenda, true to Icons.Rounded.GridView).forEach { (g, ic) ->
+                            Box(
+                                Modifier
+                                    .size(34.dp, 28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (vm.gridView == g) c.surfaceContainerHighest else Color.Transparent)
+                                    .clickable { vm.updateGridView(g) },
+                                contentAlignment = Alignment.Center
+                            ) { Icon(ic, null, tint = if (vm.gridView == g) c.onSurface else c.onSurfaceVariant, modifier = Modifier.size(18.dp)) }
+                        }
+                    }
+                }
+            }
             // v3.9: the tools scroll away with the list (before they stayed fixed and left little room for the
             // documents on small screens)
             LazyColumn(
@@ -295,24 +336,81 @@ fun HomeScreen(vm: AppViewModel, full: Boolean = false) {
                         }
                     }
                 }
-                items(list, key = { it.file.name }) { doc ->
-                    Box(Modifier.padding(horizontal = 16.dp)) {
-                        DocRow(
-                            doc,
-                            selecting = selecting,
-                            isSelected = doc.file.name in selected,
-                            onToggle = { toggle(doc) },
-                            onOpen = { if (selecting) toggle(doc) else vm.openViewer(doc) },
-                            onEdit = { vm.editDoc(doc) },
-                            onShare = { sharePdf(ctx, vm, doc.file) },
-                            onLock = { lockDoc = doc },
-                            onPrint = { printPdf(ctx, doc.file, doc.name) },
-                            onRename = { renameDoc = doc },
-                            onDelete = { deleteDoc = doc }
+                // v3.13: on All documents (newest first, no search) the list is grouped: Pinned, Today, This week...
+                val grouped = full && query.isBlank() && vm.sortMode == 0
+                val groups: List<Pair<Int?, List<DocItem>>> =
+                    if (grouped) groupByAge(list) else listOf(null to list)
+                for ((label, docsInGroup) in groups) {
+                    if (label != null) item(key = "g$label") {
+                        Text(
+                            stringResource(label).uppercase(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = c.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 22.dp, top = 6.dp)
                         )
+                    }
+                    if (full && vm.gridView) {
+                        items(docsInGroup.chunked(2), key = { "r" + it[0].file.name }) { pair ->
+                            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { doc ->
+                                    DocTile(
+                                        doc, Modifier.weight(1f), selecting, doc.file.name in selected,
+                                        onOpen = { if (selecting) toggle(doc) else vm.openViewer(doc) },
+                                        onToggle = { toggle(doc) }
+                                    )
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        items(docsInGroup, key = { it.file.name }) { doc ->
+                            Box(Modifier.padding(horizontal = 16.dp)) {
+                                DocRow(
+                                    doc,
+                                    selecting = selecting,
+                                    isSelected = doc.file.name in selected,
+                                    onToggle = { toggle(doc) },
+                                    onOpen = { if (selecting) toggle(doc) else vm.openViewer(doc) },
+                                    onEdit = { vm.editDoc(doc) },
+                                    onShare = { sharePdf(ctx, vm, doc.file) },
+                                    onLock = { lockDoc = doc },
+                                    onPrint = { printPdf(ctx, doc.file, doc.name) },
+                                    onRename = { renameDoc = doc },
+                                    onDelete = { deleteDoc = doc },
+                                    folder = if (full && filter == null) doc.folder?.let { folderById[it] } else null,
+                                    onMove = { moveDocs = listOf(doc) },
+                                    onPin = { vm.setPinned(listOf(doc), !doc.pinned) }
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+
+        // v3.13: actions for the selected documents, in a bar floating at the bottom
+        if (selecting) Row(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+                .shadow(12.dp, RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(c.surfaceContainerHigh)
+                .border(1.dp, c.surfaceContainerHighest, RoundedCornerShape(24.dp))
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            SelAction(Icons.AutoMirrored.Rounded.DriveFileMove, stringResource(R.string.move), ToolColors.Blue) { moveDocs = selectedDocs }
+            SelAction(Icons.Rounded.Archive, stringResource(R.string.zip), ToolColors.Violet) { bundleDocs = selectedDocs }
+            if (selected.size >= 2) SelAction(Icons.Rounded.FileCopy, stringResource(R.string.tool_merge), ToolColors.Teal) {
+                vm.mergeDocs(selectedDocs); selected.clear()
+            }
+            SelAction(Icons.Rounded.Share, stringResource(R.string.share), ToolColors.Sky) { sharePdfs(ctx, vm, selectedDocs.map { it.file }) }
+            SelAction(Icons.Rounded.Delete, stringResource(R.string.delete), c.error) { deleteSelected = true }
         }
 
         // v3.12: the list fades out under the buttons instead of showing through between them
@@ -329,13 +427,13 @@ fun HomeScreen(vm: AppViewModel, full: Boolean = false) {
                 stringResource(R.string.scan),
                 Modifier.weight(1.2f).height(54.dp),
                 icon = Icons.Rounded.CameraAlt,
-                onClick = { vm.startScan() }
+                onClick = { vm.newDocFolder = if (full) filter?.takeIf { it != UNSORTED } else null; vm.startScan() }
             )
             SecondaryButton(
                 stringResource(R.string.import_short),
                 Modifier.weight(1f).height(54.dp),
                 icon = Icons.Rounded.PhotoLibrary,
-                onClick = { picker.launch("image/*") }
+                onClick = { vm.newDocFolder = if (full) filter?.takeIf { it != UNSORTED } else null; picker.launch("image/*") }
             )
         }
     }
@@ -381,6 +479,16 @@ fun HomeScreen(vm: AppViewModel, full: Boolean = false) {
 
     LockPdfHost(vm, lockDoc) { lockDoc = null }
 
+    moveDocs?.let { docs -> MoveSheet(vm, docs) { moveDocs = null; selected.clear() } }
+    bundleDocs?.let { docs ->
+        val title = if (full && filter != null && filter != UNSORTED) folderById[filter]?.name ?: "CamPDF" else "CamPDF"
+        BundleSheet(vm, docs, title) { bundleDocs = null }
+    }
+    if (newFolderOpen) FolderEditDialog(null, onDismiss = { newFolderOpen = false }) { n, col, ic ->
+        newFolderOpen = false
+        vm.createFolder(n, col, ic)
+    }
+
     deleteDoc?.let { doc ->
         AlertDialog(
             onDismissRequest = { deleteDoc = null },
@@ -411,7 +519,10 @@ private fun DocRow(
     onPrint: () -> Unit,
     onEdit: () -> Unit,
     onRename: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    folder: Folder? = null,
+    onMove: () -> Unit = {},
+    onPin: () -> Unit = {}
 ) {
     val ctx = LocalContext.current
     val c = MaterialTheme.colorScheme
@@ -462,7 +573,7 @@ private fun DocRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    doc.name,
+                    (if (doc.pinned) "📌 " else "") + doc.name,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp,
                     color = c.onSurface,
@@ -470,14 +581,20 @@ private fun DocRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(3.dp))
-                // date • time • size on one line (the page count is the badge on the thumbnail)
-                Text(
-                    meta,
-                    color = c.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                // date • time • size on one line (the page count is the badge on the thumbnail); v3.13 folder tag
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (folder != null) {
+                        Box(Modifier.weight(1f, fill = false)) { FolderTag(folder) }
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        meta,
+                        color = c.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             // v3.8: the checkbox is always there - tap it to select (no need to know about long-press)
             IconButton(onClick = onToggle, modifier = Modifier.size(40.dp)) {
@@ -511,6 +628,16 @@ private fun DocRow(
                         onClick = { menu = false; onEdit() }
                     )
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.move_to_folder)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null) },
+                        onClick = { menu = false; onMove() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (doc.pinned) R.string.unpin else R.string.pin)) },
+                        leadingIcon = { Icon(if (doc.pinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin, null) },
+                        onClick = { menu = false; onPin() }
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.rename)) },
                         leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                         onClick = { menu = false; onRename() }
@@ -527,3 +654,72 @@ private fun DocRow(
 }
 
 private const val RECENT_COUNT = 5
+
+/** v3.13 Pinned, Today, This week, This month, Older (list already newest first, pinned first). */
+private fun groupByAge(list: List<DocItem>): List<Pair<Int?, List<DocItem>>> {
+    val cal = java.util.Calendar.getInstance()
+    cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
+    cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
+    val today = cal.timeInMillis
+    val week = today - 6L * 24 * 60 * 60 * 1000
+    val month = today - 29L * 24 * 60 * 60 * 1000
+    val out = LinkedHashMap<Int, MutableList<DocItem>>()
+    for (d in list) {
+        val g = when {
+            d.pinned -> R.string.grp_pinned
+            d.modified >= today -> R.string.grp_today
+            d.modified >= week -> R.string.grp_week
+            d.modified >= month -> R.string.grp_month
+            else -> R.string.grp_older
+        }
+        out.getOrPut(g) { ArrayList() }.add(d)
+    }
+    return out.map { (k, v) -> k to v }
+}
+
+/** v3.13 one action of the selection bar: tinted icon square + label. */
+@Composable
+private fun SelAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+    Column(
+        Modifier.clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(21.dp))
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+    }
+}
+
+/** v3.13 grid view: a big page preview with the name under it. */
+@Composable
+private fun DocTile(doc: DocItem, modifier: Modifier, selecting: Boolean, isSelected: Boolean, onOpen: () -> Unit, onToggle: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val thumb by rememberFileImage(doc.thumb, 360)
+    AppCard(modifier, onClick = onOpen, onLongClick = onToggle, selected = isSelected) {
+        Column(Modifier.padding(8.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(0.78f).clip(RoundedCornerShape(14.dp)).background(Color.White)) {
+                val t = thumb
+                if (t != null) Image(t, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Icon(Icons.Rounded.PictureAsPdf, null, tint = c.onSurfaceVariant, modifier = Modifier.align(Alignment.Center))
+                if (doc.pages > 1) Text(
+                    "${doc.pages}",
+                    color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+                if (doc.pinned) Text("📌", fontSize = 14.sp, modifier = Modifier.align(Alignment.TopStart).padding(6.dp))
+                if (selecting || isSelected) Icon(
+                    if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null,
+                    tint = if (isSelected) c.primary else Color.Gray,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(Color.White)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(doc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = c.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val d = remember(doc.modified) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(doc.modified)) }
+            Text(d + " · " + android.text.format.Formatter.formatShortFileSize(LocalContext.current, doc.size), fontSize = 11.sp, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}

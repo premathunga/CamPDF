@@ -271,6 +271,18 @@ fun sharePdfs(ctx: Context, vm: AppViewModel, files: List<File>) {
     ctx.startActivity(Intent.createChooser(i, null))
 }
 
+/** v3.13 any file CamPDF made for sharing (a ZIP of PDFs, a joined PDF) with its type. */
+fun shareFile(ctx: Context, vm: AppViewModel, file: File, mime: String) {
+    val uri = vm.repo.uri(file)
+    val i = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(file.name, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    ctx.startActivity(Intent.createChooser(i, null))
+}
+
 fun sharePdf(ctx: Context, vm: AppViewModel, file: File) {
     val uri = vm.repo.uri(file)
     val i = Intent(Intent.ACTION_SEND).apply {
