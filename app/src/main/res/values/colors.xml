@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#03255F</color>
+    <color name="ic_launcher_background">#0A0E17</color>
+    <!-- v3.14 splash background (Android 12+), same as the icon -->
+    <color name="splash_bg">#0A0E17</color>
     <color name="window_bg">#F7F8FA</color>
 </resources>

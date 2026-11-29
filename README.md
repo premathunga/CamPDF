@@ -441,3 +441,13 @@ Measured on the 63 real document photos and 35 background photos used throughout
 - New documents are named **"CamPDF 2026-11-29 14.05"** (ID copies "CamPDF NIC ...", "CamPDF Licence ...",
   merges "CamPDF Merged ..."): whoever receives the file sees which app made it, and year-month-day keeps the
   files in date order. Tap the name (or the pencil) on the PDF created screen to rename.
+
+## v3.14.0 - new app icon "C-dot" and an animated splash
+- **App icon**: a bold C in a blue-to-light-blue gradient with a white dot, on the app's dark background
+  (#0A0E17). All vectors (`ic_launcher_fg.xml`, a few KB, sharp at every size) - adaptive icon with a
+  **monochrome** layer for Android 13+ themed icons. The old 12 KB WebP (`mipmap-xxxhdpi/ic_launcher_art.webp`) is
+  no longer used and can be deleted.
+- **Splash (Android 12+)**: the system splash plays `splash_icon_anim.xml` (no library): the C draws itself, the
+  dot pops in and "clicks" like a camera shutter with a flash ring - about 1 s; on a cold start the first frame
+  waits for it (`MainActivity.holdSplash`). Android 8-11 show the dark background only.
+- The same icon (`brand_logo.xml`) replaces the old logo in the home header and on the welcome screen.

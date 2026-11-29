@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v3.14 app icon "Blue glow" (C-dot): a blue-to-light-blue C with a white dot on the app's dark background
+  (@color/ic_launcher_background). Drawn from the 512-unit design, scaled into the 66 dp safe circle.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX="0.14286" android:scaleY="0.14286" android:translateX="17.4286" android:translateY="17.4286">
+        <path
+            android:pathData="M352,164A130,130 0,1 0,352,348"
+            android:strokeWidth="76"
+            android:strokeLineCap="round">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="88" android:startY="88"
+                    android:endX="424" android:endY="424">
+                    <item android:offset="0" android:color="#FF2563EB" />
+                    <item android:offset="1" android:color="#FF60A5FA" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M344,256a34,34 0,1 0,68,0a34,34 0,1 0,-68,0" android:fillColor="#FFFFFFFF" />
+    </group>
+</vector>

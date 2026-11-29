@@ -64,16 +64,12 @@ fun WelcomeScreen(onStart: () -> Unit) {
                 .background(Brush.radialGradient(listOf(c.primary.copy(alpha = 0.35f), Color.Transparent))),
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                Modifier
-                    .size(88.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(c.surfaceContainerHigh)
-                    .border(1.dp, c.outlineVariant, RoundedCornerShape(26.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.VerifiedUser, null, tint = c.primary, modifier = Modifier.size(46.dp))
-            }
+            // v3.14: the app icon (C-dot) instead of a generic shield
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(R.drawable.brand_logo),
+                null,
+                Modifier.size(88.dp)
+            )
         }
         Spacer(Modifier.height(16.dp))
         Text("CamPDF", fontSize = 38.sp, fontWeight = FontWeight.ExtraBold, color = c.onBackground)

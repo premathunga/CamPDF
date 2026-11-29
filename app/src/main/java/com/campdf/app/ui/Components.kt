@@ -329,11 +329,11 @@ fun DrawScope.drawWave(primary: Color, dark: Boolean, w: Float, h: Float) {
 fun BrandMark(modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        // v3.14: the new C-dot icon (vector, same as the launcher icon)
         Image(
-            painterResource(R.mipmap.ic_launcher_art),
+            painterResource(R.drawable.brand_logo),
             null,
-            Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
-            contentScale = ContentScale.Crop
+            Modifier.size(44.dp)
         )
         Spacer(Modifier.width(10.dp))
         Text(

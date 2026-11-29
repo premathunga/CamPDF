@@ -101,6 +101,21 @@ class MainActivity : AppCompatActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
+    /** Holds the first frame (the system keeps showing the splash) until the splash icon animation is done. */
+    private fun holdSplash() {
+        val content = findViewById<android.view.View>(android.R.id.content)
+        val start = SystemClock.uptimeMillis()
+        content.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (SystemClock.uptimeMillis() - start < SPLASH_MS) return false
+                content.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
+        // make sure a frame is asked for again once the time is up
+        content.postDelayed({ content.invalidate() }, SPLASH_MS + 20)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -113,6 +128,8 @@ class MainActivity : AppCompatActivity() {
             this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED
         )
         if (savedInstanceState == null) handleShare(intent)
+        // v3.14: on a cold start (Android 12+) keep the system splash until its ~1 s C-dot animation has played
+        if (savedInstanceState == null && android.os.Build.VERSION.SDK_INT >= 31) holdSplash()
 
         setContent {
             val dark = when (vm.themeMode) {
@@ -250,3 +267,6 @@ private fun Root(vm: AppViewModel) {
 
 /** App lock: locks again when the app was away this long (or the screen went off meanwhile). */
 private const val RELOCK_AFTER_MS = 60_000L
+
+/** v3.14 how long the splash stays on a cold start (its animation is about 1 s). */
+private const val SPLASH_MS = 950L

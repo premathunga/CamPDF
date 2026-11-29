@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v3.14 the app icon as a rounded tile, for the home header and the welcome / lock screens. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:pathData="M116,0H396A116,116 0,0 1,512,116V396A116,116 0,0 1,396,512H116A116,116 0,0 1,0,396V116A116,116 0,0 1,116,0Z"
+        android:fillColor="#FF111827"
+        android:strokeColor="#FF1E293B"
+        android:strokeWidth="10" />
+    <path
+        android:pathData="M352,164A130,130 0,1 0,352,348"
+        android:strokeWidth="76"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="88" android:startY="88"
+                android:endX="424" android:endY="424">
+                <item android:offset="0" android:color="#FF2563EB" />
+                <item android:offset="1" android:color="#FF60A5FA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M344,256a34,34 0,1 0,68,0a34,34 0,1 0,-68,0" android:fillColor="#FFFFFFFF" />
+</vector>
