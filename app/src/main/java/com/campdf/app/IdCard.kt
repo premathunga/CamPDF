@@ -14,13 +14,13 @@ import kotlin.math.roundToInt
  */
 enum class IdKind(val wMm: Float, val hMm: Float, val sides: Int, val perSheet: Int, val prefix: String) {
     /** National identity card (ISO ID-1), front + back on one sheet. */
-    NIC(85.6f, 53.98f, 2, 2, "ID_"),
+    NIC(85.6f, 53.98f, 2, 2, "NIC"),
     /** Sri Lankan driving licence (smart card, ID-1), front + back. */
-    LICENSE(85.6f, 53.98f, 2, 2, "Licence_"),
+    LICENSE(85.6f, 53.98f, 2, 2, "Licence"),
     /** Passport photo page (ID-3, 125 x 88 mm), one per sheet. */
-    PASSPORT(125f, 88f, 1, 1, "Passport_"),
+    PASSPORT(125f, 88f, 1, 1, "Passport"),
     /** Certificate or any A4 document: the whole page, fitted to A4 (its own size is unknown). */
-    CERTIFICATE(0f, 0f, 1, 1, "Certificate_");
+    CERTIFICATE(0f, 0f, 1, 1, "Certificate");
 
     val fullPage: Boolean get() = wMm == 0f
 }

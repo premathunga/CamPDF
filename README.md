@@ -431,3 +431,13 @@ Measured on the 63 real document photos and 35 background photos used throughout
   are removed at start.
 - **List / grid** view (remembered) and groups Pinned / Today / This week / This month / Older (newest-first order).
 - Tested on the PC: `tools/jvmtest/LibraryTest.kt` (folders, pins, rename, bin, restore, purge, ZIP names) - all pass.
+
+## v3.13.1 - home screen tidy-up, "CamPDF <date>" names
+- Home: the "All Documents" title is replaced by a green **Offline · only on this phone · N docs** bar; the tool row
+  is ID card, Sign, Merge, Lock, PDF to images, Extract, Compress, All tools (Import images was the same as the
+  bottom Import button; Import files is under All tools); a **folder row** (folder icon -> Folders, then one chip
+  per folder -> All documents of that folder, + Folder); document rows show the folder tag; the checkbox is
+  smaller and lighter until something is selected.
+- New documents are named **"CamPDF 2026-11-29 14.05"** (ID copies "CamPDF NIC ...", "CamPDF Licence ...",
+  merges "CamPDF Merged ..."): whoever receives the file sees which app made it, and year-month-day keeps the
+  files in date order. Tap the name (or the pencil) on the PDF created screen to rename.

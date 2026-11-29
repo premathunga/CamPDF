@@ -275,4 +275,7 @@
     <string name="unpin">පින් ඉවත් කරන්න</string>
     <string name="unsorted">වර්ග නොකළ</string>
     <string name="zip">ZIP</string>
+    <!-- v3.13.1 home -->
+    <string name="status_offline">ඔෆ්ලයින්</string>
+    <string name="status_local">මෙම දුරකථනයේ පමණි · ලේඛන %1$d</string>
 </resources>

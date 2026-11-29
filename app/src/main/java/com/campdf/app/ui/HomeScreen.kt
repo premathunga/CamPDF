@@ -64,6 +64,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.graphics.luminance
 import com.campdf.app.UNSORTED
 import com.campdf.app.Folder
 import androidx.compose.foundation.layout.aspectRatio
@@ -244,19 +248,8 @@ fun HomeScreen(vm: AppViewModel, full: Boolean = false) {
                         Icon(Icons.Rounded.Settings, stringResource(R.string.settings), tint = c.onSurface)
                     }
                 }
-                Text(
-                    stringResource(R.string.all_documents),
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = c.onBackground,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp)
-                )
-                Text(
-                    stringResource(R.string.home_subtitle),
-                    fontSize = 14.sp,
-                    color = c.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp)
-                )
+                // v3.13.1: the app's promise instead of a title - files stay on this phone
+                OfflineStatus(all.size)
             }
             if (full) OutlinedTextField(
                 value = query,
@@ -300,6 +293,10 @@ fun HomeScreen(vm: AppViewModel, full: Boolean = false) {
             ) {
                 if (!selecting && !full) {
                     item(key = "tools") { ToolsGrid(tools) { vm.screen = Screen.Tools } }
+                    // v3.13.1: folders on the home screen (tap one = All documents of that folder)
+                    item(key = "folders") {
+                        HomeFolderRow(vm, all, onNew = { newFolderOpen = true })
+                    }
                 }
                 if (!full && all.isNotEmpty()) {
                     item(key = "recent") {
@@ -379,7 +376,7 @@ fun HomeScreen(vm: AppViewModel, full: Boolean = false) {
                                     onPrint = { printPdf(ctx, doc.file, doc.name) },
                                     onRename = { renameDoc = doc },
                                     onDelete = { deleteDoc = doc },
-                                    folder = if (full && filter == null) doc.folder?.let { folderById[it] } else null,
+                                    folder = if (!full || filter == null) doc.folder?.let { folderById[it] } else null,
                                     onMove = { moveDocs = listOf(doc) },
                                     onPin = { vm.setPinned(listOf(doc), !doc.pinned) }
                                 )
@@ -528,7 +525,7 @@ private fun DocRow(
     val c = MaterialTheme.colorScheme
     val thumb by rememberFileImage(doc.thumb, 240)
     var menu by remember { mutableStateOf(false) }
-    val date = remember(doc.modified) {
+    val date = remember(doc.modified, folder == null) {
         // v3.12: short date ("Nov 21") so the line fits; the year only for older documents
         val d = Date(doc.modified)
         val cal = java.util.Calendar.getInstance()
@@ -536,8 +533,9 @@ private fun DocRow(
         cal.time = d
         val skeleton = if (cal.get(java.util.Calendar.YEAR) == thisYear) "MMMd" else "MMMdyyyy"
         val pattern = android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), skeleton)
-        java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(d) + " • " +
-            DateFormat.getTimeInstance(DateFormat.SHORT).format(d)
+        java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(d) +
+            // v3.13.1: with a folder tag the line is short of room - the time is in the document details
+            if (folder == null) " • " + DateFormat.getTimeInstance(DateFormat.SHORT).format(d) else ""
     }
     val meta = date + " • " + Formatter.formatShortFileSize(ctx, doc.size)
 
@@ -597,11 +595,17 @@ private fun DocRow(
                 }
             }
             // v3.8: the checkbox is always there - tap it to select (no need to know about long-press)
-            IconButton(onClick = onToggle, modifier = Modifier.size(40.dp)) {
+            // v3.13.1: smaller and lighter until something is selected (the name gets the room)
+            IconButton(onClick = onToggle, modifier = Modifier.size(36.dp)) {
                 Icon(
                     if (isSelected) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
                     stringResource(R.string.select),
-                    tint = if (isSelected) c.primary else c.onSurfaceVariant
+                    tint = when {
+                        isSelected -> c.primary
+                        selecting -> c.onSurfaceVariant
+                        else -> c.onSurfaceVariant.copy(alpha = 0.45f)
+                    },
+                    modifier = Modifier.size(if (isSelected || selecting) 24.dp else 20.dp)
                 )
             }
             if (!selecting) Box {
@@ -721,5 +725,42 @@ private fun DocTile(doc: DocItem, modifier: Modifier, selecting: Boolean, isSele
             val d = remember(doc.modified) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(doc.modified)) }
             Text(d + " · " + android.text.format.Formatter.formatShortFileSize(LocalContext.current, doc.size), fontSize = 11.sp, color = c.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/** v3.13.1 home: "● Offline · only on this phone · 24 docs" (green), in place of a page title. */
+@Composable
+private fun OfflineStatus(count: Int) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val green = Color(0xFF34D399)
+    val bg = if (dark) Color(0xFF0F2A1F) else Color(0xFFE6F7EE)
+    val border = if (dark) Color(0xFF1C4A36) else Color(0xFFB7E4CB)
+    val text = if (dark) Color(0xFFC8F3DF) else Color(0xFF14532D)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(17.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(17.dp).clip(CircleShape).background(green.copy(alpha = 0.2f)))
+            Box(Modifier.size(9.dp).clip(CircleShape).background(green))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = if (dark) Color.White else text)) { append(stringResource(R.string.status_offline)) }
+                append(" · ")
+                append(stringResource(R.string.status_local, count))
+            },
+            color = text,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

@@ -219,13 +219,15 @@ private fun DocCard(doc: DocItem, onRename: () -> Unit) {
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
+                // v3.13.1: tap the name to rename (the default is "CamPDF <date> <time>")
                 Text(
                     doc.name + ".pdf",
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
                     color = c.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(onClick = onRename)
                 )
                 Spacer(Modifier.height(4.dp))
                 val pages = if (doc.pages == 1) stringResource(R.string.page_one) else stringResource(R.string.pages_many, doc.pages)

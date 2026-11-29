@@ -275,4 +275,7 @@
     <string name="unpin">பின் நீக்கு</string>
     <string name="unsorted">வகைப்படுத்தாதவை</string>
     <string name="zip">ZIP</string>
+    <!-- v3.13.1 home -->
+    <string name="status_offline">ஆஃப்லைன்</string>
+    <string name="status_local">இந்த தொலைபேசியில் மட்டும் · %1$d ஆவணங்கள்</string>
 </resources>

@@ -717,7 +717,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val doc = withContext(Dispatchers.IO) {
                 runCatching {
                     val kind = idKind
-                    val file = editing?.file ?: repo.newFile(if (kind != null) kind.prefix + repo.defaultName().removePrefix("Scan_") else repo.defaultName())
+                    val file = editing?.file ?: repo.newFile(repo.defaultName(kind?.prefix))
                     writePdfSafely(file, snapshot, quality)
                     val nPages = if (kind != null) (snapshot.size + kind.perSheet - 1) / kind.perSheet else snapshot.size
                     val thumbBitmap = if (kind != null) IdCard.sheet(snapshot.take(kind.perSheet), 40, kind, idWatermark)
@@ -877,7 +877,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (list.size < 2) return
         tool({
             ConcatSource(list.map { openPages(it.file) }).use { src ->
-                saveDoc("Merged_" + repo.defaultName().removePrefix("Scan_"), src)
+                saveDoc(repo.defaultName("Merged"), src)
             }
         }) { d -> message = str(R.string.merged_ok, list.size, d.pages) }
     }

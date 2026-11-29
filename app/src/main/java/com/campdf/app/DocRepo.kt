@@ -32,7 +32,13 @@ class DocRepo(private val ctx: Context) {
         return if (s.isEmpty()) "Scan" else s
     }
 
-    fun defaultName(): String = "Scan_" + SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+    /**
+     * v3.13.1 default name "CamPDF 2026-11-29 14.05" (or "CamPDF NIC 2026-11-29 14.05"): the app's name tells the
+     * person who receives the file where it was made; year-month-day keeps files in date order when sorted by name.
+     * (':' is not allowed in file names, so the time uses '.')
+     */
+    fun defaultName(kind: String? = null): String =
+        "CamPDF " + (if (kind != null) "$kind " else "") + SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date())
 
     fun newFile(name: String): File {
         val base = sanitize(name)

@@ -182,6 +182,50 @@ fun FolderChips(vm: AppViewModel, all: List<DocItem>, onAdd: () -> Unit) {
     }
 }
 
+/**
+ * v3.13.1 home screen folder row: [folder icon] (Folders screen) · Letters 12 · ID copies 5 · + Folder.
+ * A folder chip opens All documents showing that folder.
+ */
+@Composable
+fun HomeFolderRow(vm: AppViewModel, all: List<DocItem>, onNew: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val counts = remember(all) { all.groupingBy { it.folder ?: UNSORTED }.eachCount() }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(key = "open") {
+            Box(
+                Modifier
+                    .size(44.dp, 34.dp)
+                    .clip(RoundedCornerShape(17.dp))
+                    .background(c.surfaceContainer)
+                    .border(1.dp, c.outlineVariant, RoundedCornerShape(17.dp))
+                    .clickable { vm.screen = Screen.Folders },
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Rounded.Folder, stringResource(R.string.folders), tint = c.onSurfaceVariant, modifier = Modifier.size(19.dp)) }
+        }
+        items(vm.folders, key = { it.id }) { f ->
+            Chip(f.name, counts[f.id] ?: 0, FolderStyle.color(f), false) { vm.docFilter = f.id; vm.screen = Screen.Documents }
+        }
+        item(key = "add") {
+            Row(
+                Modifier
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(17.dp))
+                    .border(1.dp, c.primary.copy(alpha = 0.6f), RoundedCornerShape(17.dp))
+                    .clickable(onClick = onNew)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Add, null, tint = c.primary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(if (vm.folders.isEmpty()) R.string.new_folder else R.string.folder), color = c.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
 @Composable
 private fun Chip(label: String, count: Int, dot: Color?, on: Boolean, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme

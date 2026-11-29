@@ -276,4 +276,7 @@
     <string name="unpin">Unpin</string>
     <string name="unsorted">Unsorted</string>
     <string name="zip">ZIP</string>
+    <!-- v3.13.1 home -->
+    <string name="status_offline">Offline</string>
+    <string name="status_local">only on this phone · %1$d docs</string>
 </resources>

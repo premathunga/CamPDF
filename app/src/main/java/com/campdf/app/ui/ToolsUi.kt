@@ -184,11 +184,19 @@ fun ToolsGrid(tools: List<ToolItem>, onAll: () -> Unit) {
     val c = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
         SectionHeader(stringResource(R.string.tools), Icons.Rounded.GridView)
-        val shown = if (tools.size <= 8) tools
-            else tools.take(7) + ToolItem(Icons.TwoTone.Apps, R.string.tools_all, ToolColors.Slate, onClick = onAll)
+        // v3.13.1: the home row shows the most used tools (Import images is the bottom Import button already,
+        // Import files is under All tools); everything else is on the Tools page
+        val pick = HOME_TOOLS.mapNotNull { id -> tools.firstOrNull { it.label == id } }
+        val first = if (pick.size == HOME_TOOLS.size) pick else tools.take(7)
+        val shown = first.take(7) + ToolItem(Icons.TwoTone.Apps, R.string.tools_all, ToolColors.Slate, onClick = onAll)
         ToolRows(shown)
     }
 }
+
+private val HOME_TOOLS = listOf(
+    R.string.tool_id_card, R.string.tool_sign, R.string.tool_merge, R.string.tool_password,
+    R.string.tool_pdf_images, R.string.tool_extract, R.string.tool_compress
+)
 
 /** v3.8 Tools page: every tool, grouped. */
 @Composable
