@@ -17,5 +17,8 @@
 /tools/ml/fonts/
 /tools/ml/*.pt
 /tools/ml/*.bin
+/tools/ml/lab_runs/
+/tools/ml/real_corners.txt
+__pycache__/
 /Claude outputs/
 .write_test

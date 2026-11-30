@@ -457,3 +457,21 @@ Measured on the 63 real document photos and 35 background photos used throughout
   (English, Sinhala, Tamil - `drawable[-si|-ta]/splash_branding.xml`, the system's branding image slot). The
   words are outlines made from Roboto / Noto Sans (OFL), so no font file ships; regenerate with
   `tools/brand/brand_text.py`.
+
+## PageNet Lab (training tools, not part of the app)
+- `tools/ml/lab/`: a local web page to **watch PageNet training** and **label your own photos**. `train.py` writes
+  `lab_runs/<run>/progress.json` and a prediction PNG per test photo after every epoch; `python3 lab/lab.py serve`
+  (Python's own `http.server`, 127.0.0.1 only) shows loss / IoU charts, the mask on each `tune/` photo, what got
+  worse since the starting model, and Pause / Resume / Stop / Export buttons. `/label` lets you drag the four page
+  corners (starting from the model's guess) and saves `tune/labels/<photo>.json`. No internet and no external
+  scripts - the photos never leave the computer. See `tools/ml/README.txt` step 6.
+
+## v3.15.0 - Magic filter keeps faded text
+- **Magic no longer washes out faded pages.** On an old photocopy, a fax, light print or an overexposed photo the
+  darkest text is still light grey; the local ink stretch treated all of it like ruled lines / paper grain and left
+  it grey, and the Magic tone curve then turned it white together with the paper. The filter now measures the ink
+  of the whole page first (`pageInkContrast`, 95th percentile of the local ink contrast): when even the strongest
+  text is weak, the faint-feature limit is lowered and the stretch may go up to 4.5x (`FADED_*` in `Imaging.kt`).
+  Pages with normal dark print are not changed at all (their measurement stays above the limit, so the old code path runs unchanged).
+  Only Magic: No shadow (keeps the paper tone) and B&W (made blurred text too bold) are unchanged.
+- `tools/jvmtest/Main.kt` prints the page ink measurement and takes `-Dpip -Dfs -Dff -Dfl -Dfsp -Dfm` for tuning.

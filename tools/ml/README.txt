@@ -31,3 +31,18 @@ uses the straight-edge detector (LineQuad.kt) alone.
 
 Model: tiny U-Net, 15 conv3x3 layers (BatchNorm folded at export), 248k parameters, ~0.5 MB float16,
 256x256 RGB in -> 64x64 page probability out. Kotlin output was checked against PyTorch (max diff 6e-4).
+
+6. PageNet Lab - watch training and label your own photos in the browser (local only):
+     python3 lab/lab.py serve                 # then open http://127.0.0.1:8765
+     python3 train.py data --epochs 30        # in a second terminal; the page updates after every epoch
+   - Dashboard: loss and IoU charts, the model's page mask on every photo in ../../tune (and tune/bg),
+     "got worse" list against the model you started from, Pause / Resume / Stop, "Export best -> .bin".
+   - http://127.0.0.1:8765/label : drag the 4 corners (the model's guess is the start), Enter = save,
+     N = not a page, S = skip, Z = undo, G = model guess. Saved as tune/labels/<photo>.json (git-ignored).
+   - Real photos for training: first hold some out as the test set, then turn the rest into samples:
+       python3 lab/lab.py split --test 10            # tune/labels/split.json (the dashboard then shows only these)
+       python3 lab/lab.py corners > real_corners.txt # labels of the other photos, real_aug.py format
+       python3 real_aug.py data <next index> 40 real_corners.txt ../../tune $(cut -d' ' -f1 real_corners.txt | paste -sd, -)
+   - Every run writes lab_runs/<run>/progress.json + pred/*.png (git-ignored). train.py --no-lab turns it off.
+   - Only Python's own http.server, bound to 127.0.0.1 (use --lan only on a trusted network).
+     No internet, no external scripts or fonts: photos and labels never leave the Mac.

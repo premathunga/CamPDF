@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PageNet Lab · Label photos</title>
+<style>
+  :root{--bg:#0A0E17;--card:#121826;--card2:#161D2E;--line:#232C40;--on:#F1F5F9;--muted:#94A3B8;
+    --blue:#3B82F6;--lblue:#60A5FA;--mint:#34D399;--red:#F87171;--amber:#FBBF24}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--on);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  a{color:var(--lblue)}
+  .wrap{max-width:1360px;margin:0 auto;padding:24px 20px 32px;display:flex;flex-direction:column;gap:16px}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+  h1{margin:0;font-size:22px;font-weight:800}
+  .sub{color:var(--muted);font-size:13px}
+  .row{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;min-width:0}
+  .card h2{margin:0 0 10px;font-size:15px}
+  button{font:inherit;height:40px;padding:0 16px;border-radius:12px;font-weight:600;cursor:pointer;border:1px solid var(--line);background:var(--card2);color:var(--on)}
+  button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+  button:focus-visible{outline:2px solid var(--lblue);outline-offset:2px}
+  .list{display:flex;flex-direction:column;gap:4px;max-height:70vh;overflow:auto}
+  .item{display:flex;align-items:center;gap:10px;width:100%;height:auto;padding:8px;border-radius:12px;border:1px solid transparent;background:transparent;text-align:left;font-weight:500}
+  .item[aria-current=true]{background:#1E3A6E;border-color:var(--blue)}
+  .item .st{display:flex;align-items:center;gap:6px;font-size:11px}
+  .item .st i{width:6px;height:6px;border-radius:50%;display:inline-block}
+  .item .nm{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stage{position:relative;width:fit-content;max-width:100%;margin:0 auto;user-select:none;touch-action:none;border-radius:14px;overflow:hidden;background:#000;line-height:0}
+  .stage img{max-width:100%;max-height:calc(100vh - 200px);width:auto;height:auto;display:block}
+  .stage svg{position:absolute;inset:0;width:100%;height:100%}
+  .h{cursor:grab}
+  #loupe{position:absolute;width:150px;height:150px;border-radius:50%;border:3px solid #fff;box-shadow:0 6px 18px #0008;pointer-events:none;display:none}
+  .bar{height:6px;border-radius:3px;background:var(--card2);overflow:hidden;margin-top:6px}
+  .bar>div{height:100%;background:var(--mint);width:0}
+  kbd{font:12px ui-monospace,Menlo,monospace;background:var(--card2);border:1px solid var(--line);border-radius:6px;padding:2px 8px}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+  .kv:first-of-type{border-top:none}
+  .kv span{color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div style="flex:1 1 260px"><h1>Label photos</h1><div class="sub" id="folder">the model guesses the corners, you fix them</div></div>
+    <div style="flex:0 1 320px;min-width:220px"><div class="sub" style="display:flex;justify-content:space-between"><span id="count">—</span><span id="pct"></span></div><div class="bar"><div id="prog"></div></div></div>
+    <a href="/">← Training dashboard</a>
+  </header>
+  <div class="row">
+    <section class="card" style="flex:1 1 220px;max-width:290px"><h2>Photos</h2><div class="list" id="list"></div></section>
+    <section class="card" style="flex:3 1 520px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+        <div style="font-size:15px;font-weight:700" id="title">—</div><div id="src" class="sub"></div></div>
+      <div class="stage" id="stage">
+        <img id="img" alt="" draggable="false">
+        <svg id="ov" aria-hidden="true"></svg>
+        <canvas id="loupe" width="150" height="150"></canvas>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+        <button class="pri" id="bOk">Accept · Enter</button><button id="bSkip">Skip · S</button>
+        <button id="bNone">Not a page · N</button><button id="bUndo">Undo · Z</button><button id="bReset">Model guess · G</button>
+      </div>
+    </section>
+    <section class="card" style="flex:1 1 220px;max-width:300px"><h2>Keys</h2>
+      <div class="kv"><kbd>drag</kbd><span>move a corner</span></div>
+      <div class="kv"><kbd>Enter</kbd><span>save and next</span></div>
+      <div class="kv"><kbd>S</kbd><span>skip</span></div>
+      <div class="kv"><kbd>N</kbd><span>not a page (background)</span></div>
+      <div class="kv"><kbd>Z</kbd><span>undo</span></div>
+      <div class="kv"><kbd>G</kbd><span>back to the model's guess</span></div>
+      <div class="sub" style="margin-top:12px">Corners go in order: top-left, top-right, bottom-right, bottom-left of the page. Saved as <b>tune/labels/&lt;photo&gt;.json</b> in photo pixels. Photos and labels never leave this computer.</div>
+    </section>
+  </div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let photos = [], cur = -1, real = [1, 1], quad = null, guess = null, hist = [], drag = -1;
+const C = {done: "#34D399", none: "#94A3B8", null: "#FBBF24"};
+const L = {done: "labelled", none: "not a page", null: "to do"};
+
+async function loadList(keep) {
+  const r = await (await fetch("/api/photos", {cache: "no-store"})).json();
+  photos = r.photos; $("#folder").textContent = r.folder;
+  const done = photos.filter(p => p.state).length;
+  $("#count").textContent = `${done} of ${photos.length} labelled`;
+  $("#pct").textContent = photos.length ? Math.round(100 * done / photos.length) + "%" : "";
+  $("#prog").style.width = (photos.length ? 100 * done / photos.length : 0) + "%";
+  $("#list").innerHTML = photos.length ? photos.map((p, i) => `<button class="item" data-i="${i}" aria-current="${i === cur}">
+    <span style="min-width:0;flex:1"><span class="nm">${esc(p.name)}</span><span class="st" style="color:${C[p.state]}"><i style="background:${C[p.state]}"></i>${L[p.state]}</span></span></button>`).join("")
+    : `<div class="sub">No photos. Put .jpg / .png files in the tune folder.</div>`;
+  document.querySelectorAll(".item").forEach(b => b.onclick = () => open(+b.dataset.i));
+  if (!keep && photos.length) open(Math.max(0, photos.findIndex(p => !p.state)));
+}
+
+async function open(i) {
+  cur = i; const p = photos[i]; if (!p) return;
+  document.querySelectorAll(".item").forEach(b => b.setAttribute("aria-current", +b.dataset.i === i));
+  $("#title").textContent = p.name;
+  const [sz, lab] = await Promise.all([fetch("/api/size?name=" + encodeURIComponent(p.name)).then(r => r.json()),
+                                       fetch("/api/label?name=" + encodeURIComponent(p.name)).then(r => r.json())]);
+  real = sz.size;
+  $("#img").src = "/photo/" + encodeURIComponent(p.name);
+  $("#img").alt = p.name;
+  const inset = [[.12, .1], [.88, .1], [.88, .9], [.12, .9]].map(([x, y]) => [x * real[0], y * real[1]]);
+  guess = lab.source === "model" ? lab.quad : inset;
+  quad = (lab.quad || inset).map(q => q.slice());
+  hist = [];
+  $("#src").innerHTML = lab.source === "saved" ? (lab.page === false ? '<span style="color:#94A3B8">saved as: not a page</span>' : '<span style="color:#34D399">saved label</span>')
+    : lab.source === "model" ? `<span style="color:#FBBF24">model guess · confidence ${Number(lab.confidence).toFixed(2)}</span>` : "no guess (no pagenet.pt) - drag the corners";
+  draw();
+}
+
+function draw() {
+  const ov = $("#ov"); ov.setAttribute("viewBox", `0 0 ${real[0]} ${real[1]}`);
+  const r = Math.max(real[0], real[1]) / 70, sw = r / 3.5;
+  const pts = quad.map(q => q.join(",")).join(" ");
+  ov.innerHTML = `<polygon points="${pts}" fill="rgba(59,130,246,.14)" stroke="#3B82F6" stroke-width="${sw}" stroke-linejoin="round"/>` +
+    quad.map((q, i) => `<circle class="h" data-i="${i}" cx="${q[0]}" cy="${q[1]}" r="${r}" fill="#3B82F6" stroke="#fff" stroke-width="${sw}" style="pointer-events:all"/>` +
+      `<text x="${q[0]}" y="${q[1] + r * 0.35}" text-anchor="middle" font-size="${r}" font-weight="700" fill="#fff" pointer-events="none">${["1", "2", "3", "4"][i]}</text>`).join("");
+}
+
+function toPhoto(e) {
+  const b = $("#stage").getBoundingClientRect();
+  return [Math.min(real[0], Math.max(0, (e.clientX - b.left) / b.width * real[0])), Math.min(real[1], Math.max(0, (e.clientY - b.top) / b.height * real[1]))];
+}
+function loupe(q, e) {
+  const c = $("#loupe"), g = c.getContext("2d"), img = $("#img"), b = $("#stage").getBoundingClientRect();
+  const k = img.naturalWidth / real[0], z = 4;
+  const src = (150 / z) * (img.naturalWidth / b.width);   // 150/z screen pixels around the corner, in image pixels
+  g.fillStyle = "#000"; g.fillRect(0, 0, 150, 150);
+  g.drawImage(img, q[0] * k - src / 2, q[1] * k - src / 2, src, src, 0, 0, 150, 150);
+  g.strokeStyle = "#3B82F6"; g.lineWidth = 1; g.beginPath(); g.moveTo(75, 0); g.lineTo(75, 150); g.moveTo(0, 75); g.lineTo(150, 75); g.stroke();
+  const px = (e.clientX - b.left), py = (e.clientY - b.top);
+  c.style.left = (px > b.width - 180 ? px - 170 : px + 20) + "px"; c.style.top = (py > b.height - 180 ? py - 170 : py + 20) + "px";
+  c.style.display = "block";
+}
+$("#stage").addEventListener("pointerdown", e => {
+  const t = e.target.closest(".h"); if (!t) return;
+  drag = +t.dataset.i; hist.push(quad.map(q => q.slice())); $("#stage").setPointerCapture(e.pointerId); e.preventDefault();
+});
+$("#stage").addEventListener("pointermove", e => { if (drag < 0) return; quad[drag] = toPhoto(e); draw(); loupe(quad[drag], e); });
+const end = () => { drag = -1; $("#loupe").style.display = "none"; };
+$("#stage").addEventListener("pointerup", end); $("#stage").addEventListener("pointercancel", end);
+
+async function save(body) {
+  const r = await fetch("/api/label", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if (!r.ok) { alert("Not saved: " + (await r.text())); return false; }
+  return true;
+}
+function next() { const i = photos.findIndex((p, k) => k > cur && !p.state); open(i >= 0 ? i : Math.min(cur + 1, photos.length - 1)); }
+async function accept() { if (cur < 0) return; if (await save({name: photos[cur].name, quad})) { photos[cur].state = "done"; await loadList(true); next(); } }
+async function notPage() { if (cur < 0) return; if (await save({name: photos[cur].name, page: false})) { photos[cur].state = "none"; await loadList(true); next(); } }
+function undo() { if (hist.length) { quad = hist.pop(); draw(); } }
+function reset() { if (guess) { hist.push(quad.map(q => q.slice())); quad = guess.map(q => q.slice()); draw(); } }
+$("#bOk").onclick = accept; $("#bNone").onclick = notPage; $("#bSkip").onclick = next; $("#bUndo").onclick = undo; $("#bReset").onclick = reset;
+document.addEventListener("keydown", e => {
+  if (e.target.closest("input,textarea")) return;
+  const k = e.key.toLowerCase();
+  if (k === "enter") { e.preventDefault(); accept(); } else if (k === "s") next(); else if (k === "n") notPage();
+  else if (k === "z") undo(); else if (k === "g") reset();
+});
+loadList(false);
+</script>
+</body>
+</html>

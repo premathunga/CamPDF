@@ -987,7 +987,7 @@ object Imaging {
      * that local ink level back to near-black. Places without ink (darkest pixels close to the paper) get no
      * gain, so paper grain is never amplified. Grid = the paper map grid.
      */
-    private fun inkGainMap(src: Bitmap, bg: BgMap, paper: FloatArray, paperL: Float): FloatArray {
+    private fun inkGainMap(src: Bitmap, bg: BgMap, paper: FloatArray, paperL: Float, fadedBoost: Boolean = false): FloatArray {
         val sw = bg.sw
         val sh = bg.sh
         val w2 = sw * 2
@@ -1027,17 +1027,48 @@ object Imaging {
             edge[i] = sqrt(gx * gx + gy * gy)
         }
         val edgeW = dilateF(edge, sw, sh, 3)
+        // v3.15: a FADED page (old photocopy, fax, light print, overexposed photo) has no dark ink anywhere, so
+        // all of its text sits in the "faint feature" range below and was left grey - and the MAGIC tone curve
+        // then turned it white with the paper. The darkest ink of the whole page decides: when even the
+        // strongest text is weak, the faint-feature limit is lowered and the stretch allowed to go further.
+        // Pages with normal dark print keep exactly the old behaviour (faded = 0). MAGIC only: its tone curve
+        // turns the paper around the stretched text white again. NO_SHADOW keeps the paper's own tone (grey
+        // blotches around the words) and BW's threshold made blurred faded text too bold, so both are unchanged.
+        val pageInk = pageInkContrast(lvl)
+        val faded = if (!fadedBoost) 0f else smooth01((FADED_START_AT - pageInk) / (FADED_START_AT - FADED_FULL_AT).coerceAtLeast(1f))
+        lastPageInk = pageInk; lastFaded = faded
+        val lo = gainLo + (FADED_GAIN_LO - gainLo) * faded
+        val span = gainSpan + (FADED_GAIN_SPAN - gainSpan) * faded
+        val gMax = inkGainMax + (FADED_GAIN_MAX - inkGainMax) * faded
         return FloatArray(sw * sh) {
             val contrast = 255f - lvl[it]
             // faint features (ruled lines, pencil grid, paper grain: contrast < ~60) are left alone; washed-out
             // print and ink in shadows (contrast ~90-150) is stretched towards black
-            if (contrast < gainLo) 1f else {
-                val g = (GAIN_TARGET / contrast).coerceIn(1f, inkGainMax)
+            if (contrast < lo) 1f else {
+                val g = (GAIN_TARGET / contrast).coerceIn(1f, gMax)
                 val keep = 1f - smooth01((edgeW[it] - 0.04f) / 0.08f)
-                1f + (g - 1f) * smooth01((contrast - gainLo) / gainSpan) * keep
+                1f + (g - 1f) * smooth01((contrast - lo) / span) * keep
             }
         }
     }
+
+    /** Ink contrast of the page's darkest text (95th percentile of the per-cell ink contrast). */
+    private fun pageInkContrast(lvl: FloatArray): Float {
+        val hist = IntArray(256)
+        for (v in lvl) hist[(255f - v).toInt().coerceIn(0, 255)]++
+        var acc = 0
+        val target = (lvl.size * PAGE_INK_PCT).toInt()
+        for (c in 0 until 256) { acc += hist[c]; if (acc > target) return c.toFloat() }
+        return 255f
+    }
+    @Volatile var PAGE_INK_PCT = 0.95f
+    @Volatile var FADED_START_AT = 112f   // page ink contrast above this: a normal page
+    @Volatile var FADED_FULL_AT = 80f     // ...at or below this: fully "faded" handling
+    @Volatile var FADED_GAIN_LO = 12f
+    @Volatile var FADED_GAIN_SPAN = 25f
+    @Volatile var FADED_GAIN_MAX = 4.5f
+    @Volatile var lastPageInk = 0f        // last measurement (tests / debugging only)
+    @Volatile var lastFaded = 0f
     @Volatile var bgMed = 7
 
     private fun median2D(a: FloatArray, w: Int, h: Int, r: Int): FloatArray = percentile2D(a, w, h, r, 0.5f)
@@ -1519,7 +1550,8 @@ object Imaging {
         val bg: BgMap = backgroundMap(src)
         val paper0 = paperLevel(bg)
         val gain = if (mode == FilterMode.MAGIC || mode == FilterMode.NO_SHADOW) inkGainMap(
-            src, bg, paper0, (paper0[0] * 0.299f + paper0[1] * 0.587f + paper0[2] * 0.114f).coerceAtLeast(30f)
+            src, bg, paper0, (paper0[0] * 0.299f + paper0[1] * 0.587f + paper0[2] * 0.114f).coerceAtLeast(30f),
+            fadedBoost = mode == FilterMode.MAGIC
         ) else null
         val paper = paperLevel(bg)
         val paperL = (paper[0] * 0.299f + paper[1] * 0.587f + paper[2] * 0.114f).coerceAtLeast(30f)

@@ -7,6 +7,8 @@ Train (Mac M1 uses the GPU through PyTorch "mps" automatically):
     python3 train.py DATA_DIR --epochs 30
     -> pagenet.pt (checkpoint) and pagenet.bin (weights for the app)
 Export only:  python3 train.py DATA_DIR --export-only
+Dashboard:    python3 lab/lab.py serve   (in a second terminal) -> http://127.0.0.1:8765
+              progress, curves, predictions on the tune/ photos, Pause / Stop / Export; --no-lab turns it off
 """
 import argparse, glob, os, struct, time
 import numpy as np
@@ -123,12 +125,17 @@ def main():
     ap.add_argument("--out", default="pagenet")
     ap.add_argument("--export-only", action="store_true")
     ap.add_argument("--max-steps", type=int, default=0, help="stop early (smoke test)")
+    ap.add_argument("--no-lab", action="store_true", help="no dashboard files (lab_runs/)")
+    ap.add_argument("--photos", default=None, help="test photos for the dashboard (default ../../tune)")
+    ap.add_argument("--run", default=None, help="dashboard run name (default: date-time)")
     a = ap.parse_args()
     dev = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
     model = PageNet()
+    resumed = False
     if os.path.exists(a.out + ".pt"):
         model.load_state_dict(torch.load(a.out + ".pt", map_location="cpu"))
         print("resumed", a.out + ".pt")
+        resumed = True
     if a.export_only:
         export(model, a.out + ".bin"); return
     print("device", dev, "params", sum(p.numel() for p in model.parameters()))
@@ -139,6 +146,26 @@ def main():
     dl = torch.utils.data.DataLoader(DS(a.data, tr, True), batch_size=a.bs, shuffle=True, num_workers=2, drop_last=True)
     dv = torch.utils.data.DataLoader(DS(a.data, val, False), batch_size=a.bs, num_workers=2)
     model.to(dev)
+    lab = None
+    if not a.no_lab:
+        from lab.lab import Lab, DEFAULT_PHOTOS
+        name = a.run or time.strftime("%Y%m%d-%H%M%S")
+        lab = Lab(name, {"epochs": a.epochs, "lr": a.lr, "bs": a.bs, "data": os.path.abspath(a.data), "out": a.out},
+                  dev, sum(p.numel() for p in model.parameters()), photos=a.photos or DEFAULT_PHOTOS,
+                  data_counts={"train": len(tr), "val": len(val)})
+        print("dashboard: python3 lab/lab.py serve  ->  http://127.0.0.1:8765  (run", name + ")")
+        if resumed:
+            lab.set_baseline(model, dev, os.path.basename(a.out) + ".pt (start)")
+        lab.status("training")
+
+    def export_best():
+        m = PageNet()
+        m.load_state_dict(torch.load(a.out + ".pt", map_location="cpu"))
+        export(m, a.out + ".bin")
+        if lab:
+            lab.exported(a.out + ".bin", lab.p["best"]["epoch"] if lab.p["best"] else 0)
+
+    stop = False
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
     total = a.epochs * len(dl)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=a.lr, total_steps=max(1, total))
@@ -158,6 +185,9 @@ def main():
             tl += loss.item(); step += 1
             if a.max_steps and step >= a.max_steps:
                 break
+            if lab and lab.poll(on_export=export_best) == "stop":
+                stop = True
+                break
         model.eval(); vl = 0; iou = 0; nb = 0
         with torch.no_grad():
             for x, y in dv:
@@ -169,14 +199,24 @@ def main():
                 vl += F.binary_cross_entropy(s, y).item(); nb += 1
         vl /= max(1, nb); iou /= max(1, nb)
         print(f"epoch {ep + 1}/{a.epochs} train {tl / max(1, len(dl)):.4f} val_bce {vl:.4f} val_IoU {iou:.4f} ({time.time() - t0:.0f}s)", flush=True)
-        if vl < best:
+        is_best = vl < best
+        if is_best:
             best = vl
             torch.save(model.state_dict(), a.out + ".pt")
-        if a.max_steps and step >= a.max_steps:
+        if lab:
+            lab.epoch(ep + 1, tl / max(1, len(dl)), vl, iou, sched.get_last_lr()[0], time.time() - t0,
+                      model, dev, is_best)
+        if stop or (a.max_steps and step >= a.max_steps):
             break
     model.load_state_dict(torch.load(a.out + ".pt", map_location="cpu"))
     export(model, a.out + ".bin")
+    if lab:
+        lab.exported(a.out + ".bin", lab.p["best"]["epoch"] if lab.p["best"] else 0)
+        lab.status("done", "stopped early" if stop else "finished")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("stopped")

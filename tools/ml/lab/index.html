@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PageNet Lab</title>
+<style>
+  :root{--bg:#0A0E17;--card:#121826;--card2:#161D2E;--line:#232C40;--on:#F1F5F9;--muted:#94A3B8;
+    --blue:#3B82F6;--lblue:#60A5FA;--mint:#34D399;--red:#F87171;--amber:#FBBF24}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--on);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  a{color:var(--lblue)}
+  .wrap{max-width:1360px;margin:0 auto;padding:24px 20px 40px;display:flex;flex-direction:column;gap:18px}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+  h1{margin:0;font-size:22px;font-weight:800}
+  .sub{color:var(--muted);font-size:13px}
+  .pill{display:flex;align-items:center;gap:8px;border-radius:999px;padding:7px 14px;font-size:13px;font-weight:600;border:1px solid var(--line);background:var(--card2)}
+  .pill .d{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+  .pill.train{background:#0F2A1F;border-color:#1C4A36;color:#A7F3D0}.pill.train .d{background:var(--mint)}
+  .pill.pause{background:#2A2312;border-color:#5B4A1D;color:#FDE68A}.pill.pause .d{background:var(--amber)}
+  .pill.off{background:#2A1215;border-color:#5B1D22;color:#FECACA}.pill.off .d{background:var(--red)}
+  button{font:inherit;height:40px;padding:0 16px;border-radius:12px;font-weight:600;cursor:pointer;border:1px solid var(--line);background:var(--card2);color:var(--on)}
+  button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+  button.warn{background:transparent;border-color:#7F1D1D;color:var(--red)}
+  button:disabled{opacity:.45;cursor:default}
+  button:focus-visible{outline:2px solid var(--lblue);outline-offset:2px}
+  .bar{height:6px;border-radius:3px;background:var(--card2);overflow:hidden}
+  .bar>div{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--lblue));transition:width .6s}
+  .row{display:flex;flex-wrap:wrap;gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;min-width:0}
+  .card h2{margin:0;font-size:15px;font-weight:700}
+  .ch{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+  .ch span{font-size:12px;color:var(--muted)}
+  .kpi{flex:1 1 180px}.kpi .l{font-size:12px;color:var(--muted);font-weight:600}
+  .kpi .v{font-size:28px;font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
+  .kpi .n{font-size:12px;color:var(--muted)}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted)}
+  .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:14px}
+  figure{margin:0;min-width:0}
+  figure img{width:100%;aspect-ratio:1;display:block;border-radius:10px;background:var(--card2)}
+  figcaption{display:flex;justify-content:space-between;gap:6px;margin-top:6px;font-size:12px}
+  figcaption .nm{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  figcaption b{font-variant-numeric:tabular-nums}
+  .seg{display:flex;gap:6px;flex-wrap:wrap}
+  .seg button{height:30px;padding:0 12px;border-radius:9px;font-size:12px}
+  .seg button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+  table{width:100%;border-collapse:collapse;min-width:360px}
+  th{text-align:right;font-size:11px;color:var(--muted);font-weight:600;padding-bottom:6px}
+  th:first-child,td:first-child{text-align:left}
+  td{padding:9px 0;border-top:1px solid var(--line);font-size:13px;text-align:right;font-variant-numeric:tabular-nums}
+  .stat{flex:1 1 90px;border-radius:12px;padding:12px;border:1px solid var(--line);background:var(--card2)}
+  .stat b{font-size:24px;font-weight:800;display:block}
+  .alert{margin-top:12px;display:flex;gap:10px;background:#2A1215;border:1px solid #5B1D22;border-radius:12px;padding:10px 12px;font-size:13px;color:#FECACA}
+  .kv{display:flex;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+  .kv:first-of-type{border-top:none}
+  .kv span{color:var(--muted)}
+  .empty{color:var(--muted);font-size:13px;padding:8px 0}
+  .ok{color:var(--mint)}.bad{color:var(--red)}.mid{color:var(--amber)}
+  svg text{font-family:inherit}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg width="40" height="40" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#60A5FA"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="#111827"/><path d="M352 164A130 130 0 1 0 352 348" fill="none" stroke="url(#lg)" stroke-width="76" stroke-linecap="round"/><circle cx="378" cy="256" r="34" fill="#fff"/></svg>
+    <div style="flex:1 1 260px;min-width:0">
+      <h1>PageNet Lab</h1>
+      <div class="sub" id="runline">waiting for a training run…</div>
+    </div>
+    <div class="pill" id="pill" role="status"><span class="d"></span><span id="pilltext">no run</span></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button id="bPause" disabled>Pause</button>
+      <button id="bStop" class="warn" disabled>Stop</button>
+      <button id="bExport" class="pri" disabled>Export best → pagenet.bin</button>
+      <a href="/label" style="align-self:center;margin-left:6px">Label photos →</a>
+    </div>
+  </header>
+  <div class="bar"><div id="prog"></div></div>
+
+  <div class="row" id="kpis"></div>
+
+  <div class="row">
+    <section class="card" style="flex:1 1 420px"><div class="ch"><h2>Loss</h2><span>lower is better</span></div><div id="lossChart"></div>
+      <div class="legend"><span><i style="background:var(--blue)"></i>train</span><span><i style="background:var(--amber)"></i>validation</span></div></section>
+    <section class="card" style="flex:1 1 420px"><div class="ch"><h2>Validation IoU</h2><span>higher is better</span></div><div id="iouChart"></div>
+      <div class="legend"><span><i style="background:var(--mint)"></i>this run</span></div></section>
+  </div>
+
+  <section class="card">
+    <div class="ch"><h2>Predictions on the test photos</h2>
+      <div class="seg" role="group" aria-label="Filter">
+        <button data-f="all" aria-pressed="true">All</button><button data-f="worst" aria-pressed="false">Worst first</button>
+        <button data-f="reg" aria-pressed="false">Got worse</button><button data-f="bg" aria-pressed="false">Backgrounds</button>
+      </div></div>
+    <div class="sub" style="margin:-6px 0 12px">Blue = where the model sees the page · white line = your label · frame: green ≥ 0.95, amber ≥ 0.90, red below. Updated after every epoch.</div>
+    <div class="grid" id="grid"><div class="empty">Predictions appear after the first epoch. Put photos in tune/ (and labels with the Label page).</div></div>
+  </section>
+
+  <div class="row">
+    <section class="card" style="flex:2 1 460px"><div class="ch"><h2>Hardest photos</h2><span>lowest score first</span></div><div style="overflow-x:auto" id="hard"><div class="empty">—</div></div></section>
+    <section class="card" style="flex:1 1 300px"><div class="ch"><h2>Against the start</h2><span id="baseName">same test photos</span></div><div id="cmp"><div class="empty">Shown when training continues from an existing pagenet.pt.</div></div></section>
+    <section class="card" style="flex:1 1 260px"><div class="ch"><h2>Data</h2></div><div id="data"></div>
+      <div class="sub" style="margin-top:10px">Photos stay on this computer. The page is served on 127.0.0.1 only (unless started with --lan).</div>
+      <div id="exports" style="margin-top:12px"></div></section>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let P = null, filter = "all", lastEpoch = -1;
+const fmt = (v, d = 3) => v == null ? "—" : Number(v).toFixed(d);
+const cls = v => v == null ? "" : v >= .95 ? "ok" : v >= .9 ? "mid" : "bad";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function chart(series, n, lo, hi, opts = {}) {
+  const W = 560, H = 190, L = 44, R = 16, T = 12, B = 24;
+  const x = i => L + (n <= 1 ? 0 : i * (W - L - R) / (n - 1));
+  const y = v => T + (H - T - B) * (1 - (v - lo) / ((hi - lo) || 1));
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(opts.label || "chart")}">`;
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, yy = y(v);
+    s += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#232C40"/><text x="${L - 6}" y="${yy + 4}" text-anchor="end" font-size="10" fill="#94A3B8">${v.toFixed(opts.dec ?? 2)}</text>`; }
+  const ticks = [1, Math.round(n / 3), Math.round(2 * n / 3), n].filter((v, i, a) => v >= 1 && a.indexOf(v) === i);
+  for (const e of ticks) s += `<text x="${x(e - 1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="#94A3B8">${e}</text>`;
+  if (opts.base != null) { const yy = y(opts.base);
+    s += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" stroke="#94A3B8" stroke-dasharray="5 5" stroke-width="1.5"/>`; }
+  for (const sr of series) { if (!sr.v.length) continue;
+    s += `<polyline fill="none" stroke="${sr.c}" stroke-width="2.5" stroke-linejoin="round" points="${sr.v.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>`; }
+  if (opts.mark) s += `<circle cx="${x(opts.mark.i)}" cy="${y(opts.mark.v)}" r="5" fill="#34D399" stroke="#0A0E17" stroke-width="2"/><text x="${x(opts.mark.i)}" y="${y(opts.mark.v) < 40 ? y(opts.mark.v) + 18 : y(opts.mark.v) - 10}" text-anchor="${opts.mark.i > (n - 1) * 0.7 ? "end" : opts.mark.i < (n - 1) * 0.3 ? "start" : "middle"}" font-size="10" font-weight="700" fill="#34D399">best · ep ${opts.mark.i + 1}</text>`;
+  return s + "</svg>";
+}
+
+function kpi(l, v, n, c = "") { return `<section class="card kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div><div class="n">${n}</div></section>`; }
+
+function render() {
+  const p = P, h = p.history, last = h[h.length - 1] || {};
+  const st = p.status;
+  $("#runline").innerHTML = `Run <b>${esc(p.run.name)}</b> · ${esc(p.run.device)} · lr ${p.run.args.lr} · batch ${p.run.args.bs} · started ${esc(p.run.started)}`;
+  const pill = $("#pill"), eta = p.eta_sec != null && st === "training" ? ` · about ${Math.max(1, Math.round(p.eta_sec / 60))} min left` : "";
+  pill.className = "pill " + (st === "training" ? "train" : st === "paused" ? "pause" : st === "done" ? "" : "off");
+  $("#pilltext").textContent = ({training: "Training", paused: "Paused", stopping: "Stopping", done: "Finished", starting: "Starting"}[st] || st) +
+    ` · epoch ${p.epoch} / ${p.epochs}` + eta + (p.message ? " · " + p.message : "");
+  $("#prog").style.width = (100 * p.epoch / Math.max(1, p.epochs)) + "%";
+  const live = st === "training" || st === "paused";
+  $("#bPause").disabled = !live; $("#bPause").textContent = st === "paused" ? "Resume" : "Pause";
+  $("#bStop").disabled = !live; $("#bExport").disabled = !p.best;
+
+  const t = p.test || {}, b = p.best;
+  $("#kpis").innerHTML =
+    kpi("Validation IoU", fmt(last.iou), b ? `best ${fmt(b.iou)} at epoch ${b.epoch}` : "", "ok") +
+    kpi("Train loss", fmt(last.train), h.length > 1 ? (last.train < h[h.length - 2].train ? "falling" : "rising") : "") +
+    kpi("Validation loss", fmt(last.val), h.length > 3 && last.val > Math.min(...h.map(e => e.val)) * 1.05 ? "above its best — watch for overfitting" : "") +
+    kpi("Epoch time", last.sec != null ? Math.round(last.sec) + " s" : "—", esc(p.run.device)) +
+    kpi("Test photos (IoU)", fmt(t.mean_iou), t.better != null && p.run.baseline ? `${t.better} better · ${t.worse} worse than start` : `${p.data.test_labelled || 0} labelled`);
+
+  const n = Math.max(p.epochs, h.length, 2);
+  const lv = h.flatMap(e => [e.train, e.val]);
+  const lo = Math.max(0, Math.min(...lv, 1) * .9), hi = Math.max(...lv, .1) * 1.05;
+  $("#lossChart").innerHTML = chart([{v: h.map(e => e.train), c: "#3B82F6"}, {v: h.map(e => e.val), c: "#FBBF24"}], n, lo, hi, {label: "Train and validation loss per epoch"});
+  const iv = h.map(e => e.iou), bi = b ? h.findIndex(e => e.epoch === b.epoch) : -1;
+  const ilo = Math.min(...iv, .95) - .005, ihi = Math.min(1, Math.max(...iv, .96) + .005);
+  $("#iouChart").innerHTML = chart([{v: iv, c: "#34D399"}], n, ilo, ihi, {dec: 3, label: "Validation IoU per epoch", mark: bi >= 0 ? {i: bi, v: h[bi].iou} : null});
+
+  // predictions
+  let items = (t.items || []).slice();
+  if (filter === "worst") items = items.filter(i => i.score != null).sort((a, b) => a.score - b.score);
+  if (filter === "reg") items = items.filter(i => i.score != null && i.base != null && i.score < i.base - .01);
+  if (filter === "bg") items = items.filter(i => i.kind === "none");
+  $("#grid").innerHTML = items.length ? items.map(i => `<figure><img loading="lazy" alt="Prediction on ${esc(i.name)}" src="/run/${encodeURI(i.png)}?e=${p.epoch}">
+    <figcaption><span class="nm" title="${esc(i.name)}">${esc(i.name)}</span><b class="${cls(i.score)}">${i.score == null ? "no label" : fmt(i.score)}</b></figcaption></figure>`).join("")
+    : `<div class="empty">${(t.items || []).length ? "Nothing in this filter." : "Predictions appear after the first epoch. Put photos in tune/ (and labels with the Label page)."}</div>`;
+
+  // hardest
+  const hard = (t.items || []).filter(i => i.score != null).sort((a, b) => a.score - b.score).slice(0, 10);
+  $("#hard").innerHTML = hard.length ? `<table><thead><tr><th>Photo</th><th>Start</th><th>Now</th><th>Change</th></tr></thead><tbody>` +
+    hard.map(i => { const d = i.base == null ? null : i.score - i.base;
+      return `<tr><td>${esc(i.name)}${i.kind === "none" ? ' <span class="sub">(background)</span>' : ""}</td><td style="color:var(--muted)">${fmt(i.base)}</td><td class="${cls(i.score)}">${fmt(i.score)}</td>
+      <td class="${d == null ? "" : d > .003 ? "ok" : d < -.001 ? "bad" : ""}">${d == null ? "—" : (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(3)}</td></tr>`; }).join("") + "</tbody></table>"
+    : `<div class="empty">Needs labelled photos (Label page) or backgrounds in tune/bg.</div>`;
+
+  // compare
+  if (p.run.baseline && t.better != null) {
+    $("#baseName").textContent = p.run.baseline;
+    let s = `<div class="row" style="gap:10px"><div class="stat" style="background:#0F2A1F;border-color:#1C4A36"><b class="ok">${t.better}</b><span style="color:#A7F3D0;font-size:12px">better</span></div>
+      <div class="stat"><b>${t.same}</b><span class="sub">same</span></div>
+      <div class="stat" style="background:#2A1215;border-color:#5B1D22"><b class="bad">${t.worse}</b><span style="color:#FECACA;font-size:12px">worse</span></div></div>`;
+    if ((t.regressions || []).length) s += `<div class="alert" role="alert"><div><b style="color:#fff">Got worse on ${t.regressions.length} photo(s) the start model did well:</b> ` +
+      t.regressions.slice(0, 5).map(r => `${esc(r.name)} (${fmt(r.base)} → ${fmt(r.score)})`).join(", ") + `. Check before exporting.</div></div>`;
+    $("#cmp").innerHTML = s;
+  }
+
+  const d = p.data || {};
+  $("#data").innerHTML = [["Training samples", d.train], ["Validation samples", d.val], ["Labelled test photos", d.test_labelled],
+    ["Background photos", d.test_backgrounds], ["Unlabelled photos", d.test_unlabelled]].concat(d.train_photos != null ? [["Real photos in training", d.train_photos]] : [])
+    .map(([k, v]) => `<div class="kv"><span>${k}</span><b>${v ?? "—"}</b></div>`).join("");
+  $("#exports").innerHTML = (p.exports || []).slice(-3).reverse().map(e => `<div class="sub">Exported ${esc(e.path)} (epoch ${e.epoch}) at ${esc(e.time)}</div>`).join("");
+}
+
+async function tick() {
+  try {
+    const r = await fetch("/run/progress.json", {cache: "no-store"});
+    if (!r.ok) throw 0;
+    P = await r.json();
+    render();
+  } catch (e) {
+    if (!P) { $("#pilltext").textContent = "no run yet — start train.py"; }
+    else { $("#pill").className = "pill off"; $("#pilltext").textContent = "server or run not reachable"; }
+  }
+}
+async function ctl(cmd) {
+  if (cmd === "stop" && !confirm("Stop training now? The best model so far is kept and exported.")) return;
+  await fetch("/api/control", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({cmd})});
+  setTimeout(tick, 600);
+}
+$("#bPause").onclick = () => ctl(P && P.status === "paused" ? "resume" : "pause");
+$("#bStop").onclick = () => ctl("stop");
+$("#bExport").onclick = () => ctl("export");
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => {
+  filter = b.dataset.f; document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", x === b)); if (P) render(); });
+tick(); setInterval(tick, 3000);
+</script>
+</body>
+</html>

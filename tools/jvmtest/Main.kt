@@ -17,6 +17,8 @@ fun main(args: Array<String>) {
     System.getProperty("bgMode")?.let { Imaging.bgMode = it.toInt() }; System.getProperty("bgMed")?.let { Imaging.bgMed = it.toInt() }
     System.getProperty("igm")?.let { Imaging.inkGainMax = it.toFloat() }
     System.getProperty("glo")?.let { Imaging.gainLo = it.toFloat() }; System.getProperty("gsp")?.let { Imaging.gainSpan = it.toFloat() }
+    pf("pip") { Imaging.PAGE_INK_PCT = it }; pf("fs") { Imaging.FADED_START_AT = it }; pf("ff") { Imaging.FADED_FULL_AT = it }
+    pf("fl") { Imaging.FADED_GAIN_LO = it }; pf("fsp") { Imaging.FADED_GAIN_SPAN = it }; pf("fm") { Imaging.FADED_GAIN_MAX = it }
     System.getProperty("bwK")?.let { Imaging.bwK = it.toFloat() }; System.getProperty("bwWin")?.let { Imaging.bwWin = it.toFloat() }
         val path = args[0]; val pre = args[1]
     val modes = (args.getOrNull(2) ?: "MAGIC,BW,ENHANCE,NO_SHADOW").split(",").map { FilterMode.valueOf(it) }
@@ -40,7 +42,7 @@ fun main(args: Array<String>) {
     for (m in modes) {
         val t2 = System.currentTimeMillis()
         val out = Imaging.applyFilter(wcopy.copy(Bitmap.Config.ARGB_8888, true), m)
-        println("$m ${System.currentTimeMillis()-t2}ms")
+        println("$m ${System.currentTimeMillis()-t2}ms pageInk=${"%.0f".format(Imaging.lastPageInk)} faded=${"%.2f".format(Imaging.lastFaded)}")
         ImageIO.write(out.toImage(), "png", File("${pre}_$m.png"))
     }
 }
