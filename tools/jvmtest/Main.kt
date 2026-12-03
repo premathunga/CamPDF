@@ -41,7 +41,7 @@ fun main(args: Array<String>) {
     val wcopy = warped.copy(Bitmap.Config.ARGB_8888, true)
     for (m in modes) {
         val t2 = System.currentTimeMillis()
-        val out = Imaging.applyFilter(wcopy.copy(Bitmap.Config.ARGB_8888, true), m)
+        val out = Imaging.applyFilter(wcopy.copy(Bitmap.Config.ARGB_8888, true), m, (System.getProperty("lvl") ?: "0").toInt())
         println("$m ${System.currentTimeMillis()-t2}ms pageInk=${"%.0f".format(Imaging.lastPageInk)} faded=${"%.2f".format(Imaging.lastFaded)}")
         ImageIO.write(out.toImage(), "png", File("${pre}_$m.png"))
     }

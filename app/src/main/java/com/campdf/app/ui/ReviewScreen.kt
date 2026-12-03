@@ -50,6 +50,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -173,6 +176,9 @@ fun ReviewScreen(vm: AppViewModel) {
                 }
             }
         }
+        if (filterOpen && page != null && page.filter == FilterMode.MAGIC) {
+            MagicStrength(page.id, page.magicLevel) { vm.setMagicLevel(it) }
+        }
 
         Row(
             Modifier
@@ -263,6 +269,35 @@ private fun filterLabel(mode: FilterMode): String = stringResource(
         FilterMode.MAGIC -> R.string.filter_magic
     }
 )
+
+/**
+ * v3.16 Magic strength: 5 steps, lighter (-2) .. Auto (0) .. stronger (+2). The page is re-rendered only when the
+ * finger is lifted (a full-size Magic pass takes about a second), the thumb follows the finger meanwhile.
+ */
+@Composable
+private fun MagicStrength(pageId: Long, level: Int, onChange: (Int) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    var pos by remember(pageId, level) { mutableStateOf(level.toFloat()) }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(stringResource(R.string.magic_lighter), fontSize = 12.sp, color = c.onSurfaceVariant)
+        Slider(
+            value = pos,
+            onValueChange = { pos = it },
+            onValueChangeFinished = { onChange(pos.roundToInt()) },
+            valueRange = -2f..2f,
+            steps = 3,
+            colors = SliderDefaults.colors(activeTrackColor = c.primary.copy(alpha = 0.35f), inactiveTrackColor = c.primary.copy(alpha = 0.35f)),
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+        )
+        Text(stringResource(R.string.magic_stronger), fontSize = 12.sp, color = c.onSurfaceVariant)
+        TextButton(onClick = { pos = 0f; onChange(0) }, enabled = level != 0) {
+            Text(stringResource(R.string.magic_auto), fontSize = 12.sp)
+        }
+    }
+}
 
 @Composable
 private fun FilterThumb(page: PageItem, mode: FilterMode, selected: Boolean, onClick: () -> Unit) {

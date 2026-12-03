@@ -757,11 +757,12 @@ object Imaging {
         return if (colored > n * 0.20f) FilterMode.LIGHTEN else FilterMode.MAGIC
     }
 
-    fun applyFilter(src: Bitmap, mode: FilterMode): Bitmap = when (mode) {
+    /** [magicLevel] (v3.16): the Magic strength slider, -2 (lighter, cleaner paper) .. 0 (auto) .. +2 (stronger ink). */
+    fun applyFilter(src: Bitmap, mode: FilterMode, magicLevel: Int = 0): Bitmap = when (mode) {
         FilterMode.ORIGINAL -> src
         FilterMode.LIGHTEN -> lighten(src)
         FilterMode.BW -> cleanBorders(processBW(src).also { src.recycle() })
-        FilterMode.MAGIC -> cleanBorders(process(src, mode).also { src.recycle() })
+        FilterMode.MAGIC -> cleanBorders(process(src, mode, magicLevel.coerceIn(-2, 2)).also { src.recycle() })
         else -> process(src, mode).also { src.recycle() }
     }
 
@@ -987,7 +988,7 @@ object Imaging {
      * that local ink level back to near-black. Places without ink (darkest pixels close to the paper) get no
      * gain, so paper grain is never amplified. Grid = the paper map grid.
      */
-    private fun inkGainMap(src: Bitmap, bg: BgMap, paper: FloatArray, paperL: Float, fadedBoost: Boolean = false): FloatArray {
+    private fun inkGainMap(src: Bitmap, bg: BgMap, paper: FloatArray, paperL: Float, fadedBoost: Boolean = false, level: Int = 0): FloatArray {
         val sw = bg.sw
         val sh = bg.sh
         val w2 = sw * 2
@@ -1035,7 +1036,10 @@ object Imaging {
         // turns the paper around the stretched text white again. NO_SHADOW keeps the paper's own tone (grey
         // blotches around the words) and BW's threshold made blurred faded text too bold, so both are unchanged.
         val pageInk = pageInkContrast(lvl)
-        val faded = if (!fadedBoost) 0f else smooth01((FADED_START_AT - pageInk) / (FADED_START_AT - FADED_FULL_AT).coerceAtLeast(1f))
+        val fadedAuto = if (!fadedBoost) 0f else smooth01((FADED_START_AT - pageInk) / (FADED_START_AT - FADED_FULL_AT).coerceAtLeast(1f))
+        // v3.16 Magic strength (-2..+2): "lighter" uses less of the faded-page stretch. "Stronger" does not force
+        // it on a normal page (that printed grey boxes around the lines); it darkens the ink in the tone curve.
+        val faded = if (!fadedBoost || level >= 0) fadedAuto else (fadedAuto * (1f + LEVEL_FADED_STEP * level)).coerceIn(0f, 1f)
         lastPageInk = pageInk; lastFaded = faded
         val lo = gainLo + (FADED_GAIN_LO - gainLo) * faded
         val span = gainSpan + (FADED_GAIN_SPAN - gainSpan) * faded
@@ -1069,6 +1073,12 @@ object Imaging {
     @Volatile var FADED_GAIN_MAX = 4.5f
     @Volatile var lastPageInk = 0f        // last measurement (tests / debugging only)
     @Volatile var lastFaded = 0f
+    // v3.16 Magic strength steps (per slider step)
+    @Volatile var LEVEL_FADED_STEP = 0.25f   // lighter: share of the faded stretch removed per step
+    @Volatile var LEVEL_WHITE_UP = 0.015f    // stronger: white point up (faint strokes survive)
+    @Volatile var LEVEL_WHITE_DOWN = 0.04f   // lighter: white point down (stains / show-through go white)
+    @Volatile var LEVEL_BLACK_UP = 0.07f     // stronger: black point up (ink darker, thin strokes bolder)
+    @Volatile var LEVEL_BLACK_DOWN = 0.03f
     @Volatile var bgMed = 7
 
     private fun median2D(a: FloatArray, w: Int, h: Int, r: Int): FloatArray = percentile2D(a, w, h, r, 0.5f)
@@ -1542,7 +1552,7 @@ object Imaging {
      * MAGIC     : shadow removal + paper -> white, ink -> black (CamScanner "Magic Color")
      * BW        : shadow removal + sharpening + adaptive black/white (crisp text for printing / filing)
      */
-    private fun process(src: Bitmap, mode: FilterMode): Bitmap {
+    private fun process(src: Bitmap, mode: FilterMode, level: Int = 0): Bitmap {
         val w = src.width
         val h = src.height
         val useBg = true
@@ -1551,8 +1561,12 @@ object Imaging {
         val paper0 = paperLevel(bg)
         val gain = if (mode == FilterMode.MAGIC || mode == FilterMode.NO_SHADOW) inkGainMap(
             src, bg, paper0, (paper0[0] * 0.299f + paper0[1] * 0.587f + paper0[2] * 0.114f).coerceAtLeast(30f),
-            fadedBoost = mode == FilterMode.MAGIC
+            fadedBoost = mode == FilterMode.MAGIC, level = level
         ) else null
+        // v3.16 Magic strength: the tone curve's white point decides what turns into paper. Higher = faint
+        // strokes survive (stronger), lower = more of the light grey (stains, show-through, shadow rests) goes white.
+        val mWhite = MAGIC_WHITE + (if (level > 0) LEVEL_WHITE_UP else LEVEL_WHITE_DOWN) * level
+        val mBlack = MAGIC_BLACK + (if (level > 0) LEVEL_BLACK_UP else LEVEL_BLACK_DOWN) * level
         val paper = paperLevel(bg)
         val paperL = (paper[0] * 0.299f + paper[1] * 0.587f + paper[2] * 0.114f).coerceAtLeast(30f)
         val strength = shadowStrength(bg)
@@ -1756,8 +1770,8 @@ object Imaging {
                             // red ink (reference numbers, corrections, seals) is the palest of all in brightness
                             val redW = smooth01((min(normR - normG, normR - normB) / 255f - 0.03f) / 0.05f)
                             val l = (l0 - (MAGIC_CDARK + MAGIC_RED * redW) * max(0f, cm0 - 0.03f)).coerceAtLeast(0f)
-                            val t = ((l - MAGIC_BLACK) / (MAGIC_WHITE - MAGIC_BLACK)).coerceIn(0f, 1f)
-                            val lOut = if (l >= MAGIC_WHITE) 1f else t.pow(MAGIC_GAMMA)
+                            val t = ((l - mBlack) / (mWhite - mBlack)).coerceIn(0f, 1f)
+                            val lOut = if (l >= mWhite) 1f else t.pow(MAGIC_GAMMA)
                             // v2.8.0: chroma dead-zone. A weak colour cast on black print (warm light, cheap
                             // toner) is not ink colour: below ~4% it is dropped, so printed text is neutral
                             // black; real pen / stamp colours (usually > 10%) keep the full boost.
@@ -1894,7 +1908,7 @@ object Imaging {
     fun pageBitmap(page: PageItem, maxDim: Int, withFilter: Boolean = true, withStamps: Boolean = true): Bitmap? {
         var bm = loadOriented(page.basePath, maxDim) ?: return null
         bm = rotate(bm, page.rotation)
-        if (withFilter) bm = applyFilter(bm, page.filter)
+        if (withFilter) bm = applyFilter(bm, page.filter, page.magicLevel)
         if (withStamps && page.stamps.isNotEmpty()) {
             if (!bm.isMutable) {
                 val c = bm.copy(Bitmap.Config.ARGB_8888, true)

@@ -112,6 +112,9 @@
     <string name="viewer_error">මෙම PDF විවෘත කළ නොහැක</string>
     <string name="auto_failed_hint">පිටුවේ දාර ස්වයංක්‍රීයව හඳුනාගත නොහැකි විය. කොන් අදිමින් පිටුවට ගළපන්න.</string>
     <string name="apply_filter_all">%1$s පිටු %2$d ටම යොදන්න</string>
+    <string name="magic_lighter">ලා</string>
+    <string name="magic_stronger">තද</string>
+    <string name="magic_auto">Auto</string>
     <string name="filter_applied_all">පිටු %1$d ටම filter එක යෙදුවා</string>
     <string name="sort_by">පෙළගස්වන්න</string>
     <string name="sort_newest">අලුත්ම ඒවා මුලට</string>

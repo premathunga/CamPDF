@@ -475,3 +475,14 @@ Measured on the 63 real document photos and 35 background photos used throughout
   Pages with normal dark print are not changed at all (their measurement stays above the limit, so the old code path runs unchanged).
   Only Magic: No shadow (keeps the paper tone) and B&W (made blurred text too bold) are unchanged.
 - `tools/jvmtest/Main.kt` prints the page ink measurement and takes `-Dpip -Dfs -Dff -Dfl -Dfsp -Dfm` for tuning.
+
+## v3.16.0 - Magic strength slider
+- With **Magic** selected, the filter row has a 5-step slider: **Lighter · · Auto · · Stronger** (+ an **Auto** button).
+  Auto (the middle) is exactly v3.15. *Stronger* darkens the ink and keeps fainter strokes (black point +0.07 and
+  white point +0.015 per step); *Lighter* turns more light grey into white paper - stains, show-through, the rest of
+  a shadow - and uses less of the faded-page stretch (white point -0.04, black point -0.03, faded stretch -25% per
+  step). Forcing the faded stretch on normal pages for *Stronger* was tried and dropped: it printed grey boxes
+  around the lines.
+- Per page (`PageItem.magicLevel`, saved with an unsaved scan), kept by Split, and copied by "Apply to all pages".
+  The page is re-rendered when the finger is lifted.
+- `tools/jvmtest/Main.kt`: `-Dlvl=-2..2`.

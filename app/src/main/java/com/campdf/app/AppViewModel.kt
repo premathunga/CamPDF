@@ -550,7 +550,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             val id = idCounter++
                             val f = File(cache, "page_$id.jpg")
                             try { Imaging.saveJpeg(part, f, 94) } finally { if (part !== bm) part.recycle() }
-                            PageItem(id, f.absolutePath, f.absolutePath, null, 0, page.filter)
+                            PageItem(id, f.absolutePath, f.absolutePath, null, 0, page.filter, magicLevel = page.magicLevel)
                         }
                     } finally { bm.recycle() }
                 }.getOrNull()
@@ -569,10 +569,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         pages.getOrNull(i)?.let { pages[i] = it.copy(filter = mode) }
     }
 
+    /** v3.16: Magic strength of the current page (-2..+2, 0 = auto). */
+    fun setMagicLevel(level: Int) {
+        val i = selected
+        pages.getOrNull(i)?.let { if (it.magicLevel != level) pages[i] = it.copy(magicLevel = level.coerceIn(-2, 2)) }
+    }
+
     /** v3.4.3: gives every page of the scan the filter of the current page (one tap for a 10-page document). */
     fun applyFilterToAll() {
-        val mode = pages.getOrNull(selected)?.filter ?: return
-        for (i in pages.indices) if (pages[i].filter != mode) pages[i] = pages[i].copy(filter = mode)
+        val cur = pages.getOrNull(selected) ?: return
+        val mode = cur.filter
+        val level = cur.magicLevel
+        for (i in pages.indices) if (pages[i].filter != mode || pages[i].magicLevel != level) {
+            pages[i] = pages[i].copy(filter = mode, magicLevel = level)
+        }
         message = getApplication<Application>().getString(R.string.filter_applied_all, pages.size)
     }
 
@@ -1110,7 +1120,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val j = JSONObject()
             j.put("id", p.id); j.put("raw", p.rawPath); j.put("base", p.basePath)
             p.corners?.let { c -> j.put("corners", JSONArray().apply { c.forEach { put(it.toDouble()) } }) }
-            j.put("rot", p.rotation); j.put("filter", p.filter.name); j.put("rev", p.rev); j.put("exactA4", p.exactA4)
+            j.put("rot", p.rotation); j.put("filter", p.filter.name); j.put("rev", p.rev); j.put("exactA4", p.exactA4); j.put("mlvl", p.magicLevel)
             val st = JSONArray()
             for (s in p.stamps) st.put(JSONObject().put("p", s.sigPath).put("fx", s.fx.toDouble()).put("fy", s.fy.toDouble()).put("fw", s.fw.toDouble()))
             j.put("stamps", st)
@@ -1153,7 +1163,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     PageItem(
                         j.getLong("id"), j.getString("raw"), base, corners, j.optInt("rot"),
                         runCatching { FilterMode.valueOf(j.getString("filter")) }.getOrDefault(FilterMode.MAGIC),
-                        j.optInt("rev"), stamps, j.optBoolean("exactA4")
+                        j.optInt("rev"), stamps, j.optBoolean("exactA4"), j.optInt("mlvl").coerceIn(-2, 2)
                     )
                 )
             }

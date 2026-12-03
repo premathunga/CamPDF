@@ -112,6 +112,9 @@
     <string name="viewer_error">இந்த PDF-ஐ திறக்க முடியவில்லை</string>
     <string name="auto_failed_hint">பக்க விளிம்புகளை தானாகக் கண்டறிய முடியவில்லை. மூலைகளை இழுத்து பக்கத்துடன் பொருத்தவும்.</string>
     <string name="apply_filter_all">%1$s ஐ அனைத்து %2$d பக்கங்களுக்கும் பயன்படுத்து</string>
+    <string name="magic_lighter">இலேசாக</string>
+    <string name="magic_stronger">அடர்த்தியாக</string>
+    <string name="magic_auto">தானியங்கி</string>
     <string name="filter_applied_all">அனைத்து %1$d பக்கங்களுக்கும் வடிகட்டி பயன்படுத்தப்பட்டது</string>
     <string name="sort_by">வரிசைப்படுத்து</string>
     <string name="sort_newest">புதியவை முதலில்</string>

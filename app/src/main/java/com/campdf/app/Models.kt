@@ -30,7 +30,9 @@ data class PageItem(
     val rev: Int = 0,
     val stamps: List<SigStamp> = emptyList(),
     /** v3.9: the page is a whole A4 sheet at true scale (re-opened ID copy) - saved without the A4 margin. */
-    val exactA4: Boolean = false
+    val exactA4: Boolean = false,
+    /** v3.16: Magic strength, -2 (lighter) .. 0 (auto) .. +2 (stronger). Only used by the Magic filter. */
+    val magicLevel: Int = 0
 )
 
 /** A signature placed on a page: centre (fx, fy) and width fw as fractions of the page; drawn after the filter. */
