@@ -19,7 +19,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.13'   # v3.17: AGP 8.13 needs Gradle 8.13
 
       - name: Prepare release keystore (optional)
         env:
@@ -63,6 +63,17 @@ jobs:
           set -o pipefail
           gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build-release.log
 
+      # v3.17: Google Play takes an Android App Bundle (.aab), signed with the upload key from the secrets
+      - name: Build release bundle (AAB for Google Play)
+        continue-on-error: true
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          gradle bundleRelease --no-daemon --stacktrace 2>&1 | tee build-bundle.log
+
       - name: Upload build logs
         if: always()
         uses: actions/upload-artifact@v5
@@ -82,6 +93,13 @@ jobs:
         with:
           name: CamPDF-release-apk
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: ignore
+
+      - name: Upload release bundle
+        uses: actions/upload-artifact@v5
+        with:
+          name: CamPDF-release-aab
+          path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: ignore
 
       - name: APK size

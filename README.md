@@ -486,3 +486,14 @@ Measured on the 63 real document photos and 35 background photos used throughout
 - Per page (`PageItem.magicLevel`, saved with an unsaved scan), kept by Split, and copied by "Apply to all pages".
   The page is re-rendered when the finger is lifted.
 - `tools/jvmtest/Main.kt`: `-Dlvl=-2..2`.
+
+## v3.17.0 - targetSdk 36 (Google Play requirement)
+- **compileSdk / targetSdk 36** (Android 16). Build: Android Gradle Plugin **8.13.2** (max API 36.1), **Gradle 8.13**,
+  JDK 17, **Kotlin 2.2.20** with the Compose compiler plugin (`org.jetbrains.kotlin.plugin.compose`, replaces
+  `composeOptions`), `kotlin { compilerOptions { jvmTarget } }` instead of `kotlinOptions`, Compose BOM 2025.08.00.
+  AGP 9.x was not used on purpose: built-in Kotlin and the new DSL are a bigger migration for no user-visible gain.
+- The app was already edge-to-edge (Android 15 enforces it) and uses Compose `BackHandler` (Android 16 predictive
+  back), so no screen changes were needed. `LocalLifecycleOwner` now comes from `androidx.lifecycle.compose`.
+- **The CI workflow must use Gradle 8.13**: copy `tools/ci/build.yml` to `.github/workflows/build.yml`. It also
+  builds the **AAB for Google Play** (`bundleRelease`, artifact `CamPDF-release-aab`), signed with the release key
+  when the `KEYSTORE_*` secrets are set.
