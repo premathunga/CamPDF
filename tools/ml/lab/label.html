@@ -76,14 +76,20 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let photos = [], cur = -1, real = [1, 1], quad = null, guess = null, hist = [], drag = -1;
+// v3.18: /label?review=1 shows only the photos listed in tune/labels/review.json, with their saved label
+const REVIEW = new URLSearchParams(location.search).has("review");
+if (REVIEW) {
+  document.querySelector("h1").textContent = "Check labels";
+  document.title = "Check labels";
+}
 const C = {done: "#34D399", none: "#94A3B8", null: "#FBBF24"};
-const L = {done: "labelled", none: "not a page", null: "to do"};
+const L = REVIEW ? {done: "checked", none: "not a page", null: "to check"} : {done: "labelled", none: "not a page", null: "to do"};
 
 async function loadList(keep) {
-  const r = await (await fetch("/api/photos", {cache: "no-store"})).json();
-  photos = r.photos; $("#folder").textContent = r.folder;
+  const r = await (await fetch(REVIEW ? "/api/photos?review=1" : "/api/photos", {cache: "no-store"})).json();
+  photos = r.photos; $("#folder").textContent = REVIEW ? "Put each corner exactly on the outer edge of the paper (zoom shows it), not on the text or the printed frame." : r.folder;
   const done = photos.filter(p => p.state).length;
-  $("#count").textContent = `${done} of ${photos.length} labelled`;
+  $("#count").textContent = `${done} of ${photos.length} ${REVIEW ? "checked" : "labelled"}`;
   $("#pct").textContent = photos.length ? Math.round(100 * done / photos.length) + "%" : "";
   $("#prog").style.width = (photos.length ? 100 * done / photos.length : 0) + "%";
   $("#list").innerHTML = photos.length ? photos.map((p, i) => `<button class="item" data-i="${i}" aria-current="${i === cur}">

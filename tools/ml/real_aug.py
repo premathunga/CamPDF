@@ -1,6 +1,6 @@
 """Augmented training samples from REAL labelled photos (corners known): random perspective, flips, colour.
 usage: real_aug.py OUT_DIR START_INDEX PER_PHOTO corners.txt PHOTO_DIR  (corners: 'name ... C x0,y0,...,x3,y3' normalised)"""
-import sys, random, numpy as np, cv2, math
+import os, sys, random, numpy as np, cv2, math
 out, start, per, cfile, pdir = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5]
 names = set(sys.argv[6].split(','))
 S = 256; random.seed(5); np.random.seed(5); k = start
@@ -10,7 +10,9 @@ for line in open(cfile):
     c = np.array([float(v) for v in line.split(' C ')[1].split(',')], np.float32).reshape(4, 2)
     im = cv2.cvtColor(cv2.imread(f'{pdir}/{name}.jpg'), cv2.COLOR_BGR2RGB)
     H, W = im.shape[:2]
-    h = int(H * 0.93)  # drop the camera watermark strip
+    # v3.17: the bottom strip (phone camera watermark "SHOT ON ...") is KEPT. Its mask is 0 (not page), so the
+    # network learns that a watermark is not paper - gallery imports carry it. CROP_BOTTOM=0.07 gives the old crop.
+    h = int(H * (1 - float(os.environ.get("CROP_BOTTOM", "0"))))
     im = im[:h]; q = c * [W, H]
     mask = np.zeros((h, W), np.uint8); cv2.fillPoly(mask, [q.astype(np.int32)], 255)
     for _ in range(per):

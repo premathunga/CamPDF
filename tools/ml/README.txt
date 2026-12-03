@@ -46,3 +46,9 @@ Model: tiny U-Net, 15 conv3x3 layers (BatchNorm folded at export), 248k paramete
    - Every run writes lab_runs/<run>/progress.json + pred/*.png (git-ignored). train.py --no-lab turns it off.
    - Only Python's own http.server, bound to 127.0.0.1 (use --lan only on a trusted network).
      No internet, no external scripts or fonts: photos and labels never leave the Mac.
+   - v3.17: the dashboard also shows the CORNER ERROR (median, % of the photo diagonal, and how many test photos are
+     within 2 %): PageNet's mask -> 4 corners (OpenCV) compared with your labels. This is PageNet alone; the app
+     adds straight-edge refinement (LineQuad).
+   - v3.17: train.py weights the page outline 5x in the loss (--edge-weight 4, 0 = off); its train loss is therefore
+     higher than in older runs - compare runs by validation IoU / corner error, not train loss.
+   - v3.17: real_aug.py keeps the bottom watermark strip as "not page" (CROP_BOTTOM=0.07 gives the old crop).

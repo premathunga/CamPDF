@@ -46,6 +46,23 @@ object DocDetect {
     @Volatile var TRUST_IOU = 0.93f
     @Volatile var FUSE_S = 0.35
     @Volatile var FUSE_IOU = 5.0
+    /** Tests only (tools/jvmtest): when not null, the quad of every detection stage is stored here (normalized). */
+    @Volatile var debug: MutableMap<String, FloatArray>? = null
+    /**
+     * v3.18 (measured with tools/jvmtest/DetectStages.kt on 161 labelled tune photos, PageNet v8):
+     *  - the 1600 px side refit of a photo starts from the quad as chosen, not from the 400 px edge snap (the snap
+     *    moved good corners onto a nearby wrong edge - hand, lower sheet, shadow - about as often as it helped, and
+     *    the refit finds the real edge itself). The snapped quad stays the fallback and is still used for previews.
+     *  - the network-derived candidates (PageNet outline, its straight-line fit, the overlap-optimised quad) get an
+     *    edge-support floor of 0.55 / 0.50 instead of 0.35 / 0.30, so a well-fitting network outline is no longer
+     *    beaten by a strongly edged but wrong quad (the whole frame, a lower sheet, a table edge).
+     * Held-out test photos (30): within 2 % 9 -> 12, within 5 % 20 -> 21, median corner error 2.9 -> 2.6 %;
+     * all 161: mean 4.41 -> 4.25 %, 12 photos > 1 % better, 5 > 1 % worse.
+     */
+    @Volatile var SNAP_BEFORE_HIRES = false
+    /** Smallest edge-support score the network-derived candidates get in the fusion (v3.17 and before: 0.35). */
+    @Volatile var NET_MIN_S = 0.55f
+    @Volatile var HIRES_MAX = 0.03f     // largest corner move the refit may make (share of the long side)
 
     /** PageNet page probability, resampled to the w x h analysis image (null when the model is unavailable). */
     private fun pageProb(px: IntArray, w: Int, h: Int): FloatArray? {
@@ -149,8 +166,9 @@ object DocDetect {
         val px = IntArray(w * h)
         bm.getPixels(px, 0, w, 0, 0, w, h)
         bm.recycle()
-        val norm = detectPixels(px, w, h) ?: return null
-        return refineHiRes(path, norm) ?: norm
+        val r = detectPixelsBoth(px, w, h) ?: return null
+        val start = if (SNAP_BEFORE_HIRES) r.second else r.first
+        return refineHiRes(path, start) ?: r.second
     }
 
     /**
@@ -167,7 +185,7 @@ object DocDetect {
         val px = IntArray(w * h)
         small.getPixels(px, 0, w, 0, 0, w, h)
         if (small !== bm) small.recycle()
-        return detectPixels(px, w, h)
+        return detectPixelsBoth(px, w, h)?.second
     }
 
     /**
@@ -312,7 +330,8 @@ object DocDetect {
     }
 
     /** Core detection on a small (about 400 px) image; normalized TL,TR,BR,BL or null. Thread-safe. */
-    private fun detectPixels(px: IntArray, w: Int, h: Int): FloatArray? {
+    /** (chosen quad, the same quad snapped onto the strongest nearby edges), normalized; null = no page found. */
+    private fun detectPixelsBoth(px: IntArray, w: Int, h: Int): Pair<FloatArray, FloatArray>? {
         val total = w * h
         val gray = FloatArray(total) {
             val p = px[it]
@@ -364,6 +383,11 @@ object DocDetect {
         // (the network can be too generous on white cloth around a white page).
         val edgeIou = if (prob != null && bestQ != null) softIou(bestQ, prob, w, h) else 0f
         val edgeTrusted = (bestS >= 0.60f && edgeIou >= TRUST_IOU) || (bestS >= 0.95f && edgeIou >= 0.80f)
+        debug?.let { d ->
+            bestQ?.let { d["edge"] = toNorm(it, w, h) }
+            d["edgeInfo"] = floatArrayOf(bestS, edgeIou, if (edgeTrusted) 1f else 0f)
+            if (prob != null) evaluate(BooleanArray(total) { prob[it] > 0.5f }, w, h, mag, 0f)?.quad?.let { d["net"] = toNorm(it, w, h) }
+        }
         if (prob != null && !edgeTrusted) {
             val all = ArrayList<Pair<List<Pt>, Float>>()
             for (c in cands) all.add(Pair(c.quad, lq.score(LineQuad.Q(FloatArray(4) { c.quad[it].x }, FloatArray(4) { c.quad[it].y }))))
@@ -377,11 +401,11 @@ object DocDetect {
             val lqm = LineQuad(pimg, w, h)
             lqm.detect()
             for ((q, _) in lqm.lastAll.take(6)) {
-                all.add(Pair(List(4) { Pt(q.x[it], q.y[it]) }, max(0.30f, lq.score(q))))
+                all.add(Pair(List(4) { Pt(q.x[it], q.y[it]) }, max(NET_MIN_S - 0.05f, lq.score(q))))
             }
             val netMask = BooleanArray(total) { prob[it] > 0.5f }
             val netQuad = evaluate(netMask, w, h, mag, 0f)?.quad
-            if (netQuad != null) all.add(Pair(netQuad, max(0.35f, lq.score(LineQuad.Q(FloatArray(4) { netQuad[it].x }, FloatArray(4) { netQuad[it].y })))))
+            if (netQuad != null) all.add(Pair(netQuad, max(NET_MIN_S, lq.score(LineQuad.Q(FloatArray(4) { netQuad[it].x }, FloatArray(4) { netQuad[it].y })))))
             // v3.2: the quad that fits the network's page area best. Start from the best-overlapping candidate and
             // move the corners one at a time (4% .. 0.5% steps) while the overlap improves. This is what finds the
             // TOP sheet of a pile of papers, whose edge is only a faint line on white.
@@ -390,7 +414,7 @@ object DocDetect {
             val seed = all.maxByOrNull { softIou(it.first, prob, w, h) }?.first
             if (seed != null && !strongEdge) {
                 val opt = fitToProb(seed, prob, w, h)
-                all.add(Pair(opt, max(0.30f, lq.score(LineQuad.Q(FloatArray(4) { opt[it].x }, FloatArray(4) { opt[it].y })))))
+                all.add(Pair(opt, max(NET_MIN_S - 0.05f, lq.score(LineQuad.Q(FloatArray(4) { opt[it].x }, FloatArray(4) { opt[it].y })))))
             }
             var bq: List<Pt>? = null
             var bs = 0f
@@ -413,7 +437,8 @@ object DocDetect {
         val q = bestQ ?: return null
         if (bestS < MIN_SCORE) return null
         val snapped = refineQuad(q, mag, w, h)
-        return toNorm(snapped, w, h)
+        debug?.let { it["fused"] = toNorm(q, w, h); it["snap"] = toNorm(snapped, w, h) }
+        return Pair(toNorm(q, w, h), toNorm(snapped, w, h))
     }
 
     /**
@@ -537,7 +562,7 @@ object DocDetect {
             val t = ((ox[i] - ox[j]) * dys[i] - (oy[i] - oy[j]) * dxs[i]) / cr
             val px2 = ox[j] + dxs[j] * t
             val py2 = oy[j] + dys[j] * t
-            if (hypot(px2 - X[i], py2 - Y[i]) > 0.03f * max(w, h)) return null
+            if (hypot(px2 - X[i], py2 - Y[i]) > HIRES_MAX * max(w, h)) return null
             out[2 * i] = (px2 / w).coerceIn(0f, 1f)
             out[2 * i + 1] = (py2 / h).coerceIn(0f, 1f)
         }

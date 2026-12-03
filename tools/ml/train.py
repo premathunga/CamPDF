@@ -128,6 +128,8 @@ def main():
     ap.add_argument("--no-lab", action="store_true", help="no dashboard files (lab_runs/)")
     ap.add_argument("--photos", default=None, help="test photos for the dashboard (default ../../tune)")
     ap.add_argument("--run", default=None, help="dashboard run name (default: date-time)")
+    ap.add_argument("--edge-weight", type=float, default=4.0,
+                    help="extra BCE weight on the page outline (+-2 cells); 0 = plain BCE like before v3.17")
     a = ap.parse_args()
     dev = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
     model = PageNet()
@@ -176,8 +178,16 @@ def main():
         for x, y in dl:
             x, y = x.to(dev), y.to(dev)
             p = model(x)
-            # BCE + soft Dice: Dice keeps the page boundary sharp
-            bce = F.binary_cross_entropy_with_logits(p, y)
+            # BCE + soft Dice: Dice keeps the page boundary sharp.
+            # v3.17: the outline decides the crop corners, but it is only ~5% of the cells - every cell within 2 cells
+            # of the page edge counts (1 + edge_weight) times in the BCE. Validation loss stays plain BCE.
+            if a.edge_weight > 0:
+                yb = (y > 0.5).float()
+                band = F.max_pool2d(yb, 5, 1, 2) - (-F.max_pool2d(-yb, 5, 1, 2))
+                wmap = 1 + a.edge_weight * band
+                bce = (F.binary_cross_entropy_with_logits(p, y, reduction="none") * wmap).sum() / wmap.sum()
+            else:
+                bce = F.binary_cross_entropy_with_logits(p, y)
             s = torch.sigmoid(p)
             dice = 1 - (2 * (s * y).sum((1, 2, 3)) + 1) / (s.sum((1, 2, 3)) + y.sum((1, 2, 3)) + 1)
             loss = bce + dice.mean()

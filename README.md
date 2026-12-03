@@ -497,3 +497,22 @@ Measured on the 63 real document photos and 35 background photos used throughout
 - **The CI workflow must use Gradle 8.13**: copy `tools/ci/build.yml` to `.github/workflows/build.yml`. It also
   builds the **AAB for Google Play** (`bundleRelease`, artifact `CamPDF-release-aab`), signed with the release key
   when the `KEYSTORE_*` secrets are set.
+
+## PageNet training tools (v3.17, not part of the app)
+- **Corner error in PageNet Lab**: every epoch the dashboard turns the predicted mask into 4 corners
+  (`lab.mask_to_quad`, OpenCV) and reports the median corner error (% of the diagonal) and the share of test photos
+  within 2 % / 5 %, next to the start model; per photo in the grid and the "Hardest photos" table. The label page's
+  model guess uses the same corner finder (better than the old extreme points).
+- **Edge-weighted loss**: `train.py --edge-weight 4` (default) counts the cells within 2 cells of the page outline 5x
+  in the BCE (Dice unchanged; validation loss stays plain BCE).
+- **Watermark strip**: `real_aug.py` no longer cuts the bottom 7 %; the phone's "SHOT ON ..." strip is trained as
+  not-page, so gallery imports with a watermark no longer get it counted as paper.
+
+## v3.18.0 - better page corners (DocDetect fusion)
+- Measured stage by stage on the 161 labelled tune photos with the app's own code (`tools/jvmtest/DetectStages.kt`
+  prints the quad of every stage: edges, PageNet, fusion, 400 px snap, 1600 px refit).
+- The 1600 px side refit now starts from the chosen quad instead of the 400 px edge snap, and the PageNet-derived
+  candidates get a higher edge-support floor in the fusion (0.55 instead of 0.35), so a good network outline is no
+  longer beaten by a strongly edged wrong quad (whole frame, lower sheet, table edge).
+- Held-out test photos (30): crop within 2 % of the diagonal 9 -> 12, within 5 % 20 -> 21, median error 2.9 -> 2.6 %.
+  Tuned with PageNet v8 (`tools/ml/pagenet.bin` of run 20261203-152937) - ship that model with this version.

@@ -151,7 +151,10 @@ function render() {
     kpi("Train loss", fmt(last.train), h.length > 1 ? (last.train < h[h.length - 2].train ? "falling" : "rising") : "") +
     kpi("Validation loss", fmt(last.val), h.length > 3 && last.val > Math.min(...h.map(e => e.val)) * 1.05 ? "above its best — watch for overfitting" : "") +
     kpi("Epoch time", last.sec != null ? Math.round(last.sec) + " s" : "—", esc(p.run.device)) +
-    kpi("Test photos (IoU)", fmt(t.mean_iou), t.better != null && p.run.baseline ? `${t.better} better · ${t.worse} worse than start` : `${p.data.test_labelled || 0} labelled`);
+    kpi("Test photos (IoU)", fmt(t.mean_iou), t.better != null && p.run.baseline ? `${t.better} better · ${t.worse} worse than start` : `${p.data.test_labelled || 0} labelled`) +
+    (t.corner ? kpi("Corner error (PageNet, median)", t.corner.mean.toFixed(1) + " %",
+      `${t.corner.le2}/${t.corner.n} within 2 %` + (t.corner.base_mean != null ? ` · start ${t.corner.base_mean.toFixed(1)} % (${t.corner.base_le2}/${t.corner.n})` : ""),
+      t.corner.base_mean == null ? "" : t.corner.mean < t.corner.base_mean - .05 ? "ok" : t.corner.mean > t.corner.base_mean + .05 ? "bad" : "") : "");
 
   const n = Math.max(p.epochs, h.length, 2);
   const lv = h.flatMap(e => [e.train, e.val]);
@@ -167,15 +170,16 @@ function render() {
   if (filter === "reg") items = items.filter(i => i.score != null && i.base != null && i.score < i.base - .01);
   if (filter === "bg") items = items.filter(i => i.kind === "none");
   $("#grid").innerHTML = items.length ? items.map(i => `<figure><img loading="lazy" alt="Prediction on ${esc(i.name)}" src="/run/${encodeURI(i.png)}?e=${p.epoch}">
-    <figcaption><span class="nm" title="${esc(i.name)}">${esc(i.name)}</span><b class="${cls(i.score)}">${i.score == null ? "no label" : fmt(i.score)}</b></figcaption></figure>`).join("")
+    <figcaption><span class="nm" title="${esc(i.name)}">${esc(i.name)}</span><b class="${cls(i.score)}">${i.score == null ? "no label" : fmt(i.score)}</b></figcaption>${i.cerr != null ? `<figcaption><span class="nm" style="color:var(--muted)">corners</span><b class="${i.cerr <= 2 ? "ok" : i.cerr <= 5 ? "mid" : "bad"}">${i.cerr.toFixed(1)} %</b></figcaption>` : ""}</figure>`).join("")
     : `<div class="empty">${(t.items || []).length ? "Nothing in this filter." : "Predictions appear after the first epoch. Put photos in tune/ (and labels with the Label page)."}</div>`;
 
   // hardest
   const hard = (t.items || []).filter(i => i.score != null).sort((a, b) => a.score - b.score).slice(0, 10);
-  $("#hard").innerHTML = hard.length ? `<table><thead><tr><th>Photo</th><th>Start</th><th>Now</th><th>Change</th></tr></thead><tbody>` +
+  $("#hard").innerHTML = hard.length ? `<table><thead><tr><th>Photo</th><th>Start</th><th>Now</th><th>Change</th><th>Corners</th></tr></thead><tbody>` +
     hard.map(i => { const d = i.base == null ? null : i.score - i.base;
       return `<tr><td>${esc(i.name)}${i.kind === "none" ? ' <span class="sub">(background)</span>' : ""}</td><td style="color:var(--muted)">${fmt(i.base)}</td><td class="${cls(i.score)}">${fmt(i.score)}</td>
-      <td class="${d == null ? "" : d > .003 ? "ok" : d < -.001 ? "bad" : ""}">${d == null ? "—" : (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(3)}</td></tr>`; }).join("") + "</tbody></table>"
+      <td class="${d == null ? "" : d > .003 ? "ok" : d < -.001 ? "bad" : ""}">${d == null ? "—" : (d >= 0 ? "+" : "−") + Math.abs(d).toFixed(3)}</td>
+      <td style="color:var(--muted)">${i.cerr == null ? "—" : (i.cbase != null ? i.cbase.toFixed(1) + " → " : "") + i.cerr.toFixed(1) + " %"}</td></tr>`; }).join("") + "</tbody></table>"
     : `<div class="empty">Needs labelled photos (Label page) or backgrounds in tune/bg.</div>`;
 
   // compare

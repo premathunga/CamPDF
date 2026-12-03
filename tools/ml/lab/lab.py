@@ -138,6 +138,7 @@ class Lab:
             "train_photos": train_photos if held is not None else None,
         })
         self.base = {}
+        self.cbase = {}
         self.write()
 
     def _add_test(self, path, name, legacy):
@@ -192,6 +193,17 @@ class Lab:
                 out.append(torch.sigmoid(model(b)).float().cpu().numpy()[:, 0])
         return np.concatenate(out) if out else np.zeros((0, 64, 64), np.float32)
 
+    def corners(self, prob):
+        """Corner error (% of the diagonal) per labelled page photo, None for the others."""
+        out = []
+        for t, p in zip(self.test, prob):
+            if t["kind"] == "page":
+                W, H = t["size"]
+                out.append(corner_error(mask_to_quad(p, W, H), t["quad"], W, H))
+            else:
+                out.append(None)
+        return out
+
     def score(self, prob):
         s = []
         for t, p in zip(self.test, prob):
@@ -208,8 +220,10 @@ class Lab:
     def set_baseline(self, model, device, label="start"):
         if not self.test:
             return
-        for t, sc in zip(self.test, self.score(self.predict(model, device))):
+        prob = self.predict(model, device)
+        for t, sc, ce in zip(self.test, self.score(prob), self.corners(prob)):
             self.base[t["name"]] = sc
+            self.cbase[t["name"]] = ce
         self.p["run"]["baseline"] = label
         self.write()
 
@@ -244,11 +258,14 @@ class Lab:
         if model is not None and self.test:
             prob = self.predict(model, device)
             scores = self.score(prob)
+            cerrs = self.corners(prob)
             items, better, worse, same, regress = [], 0, 0, 0, []
-            for t, p, sc in zip(self.test, prob, scores):
+            for t, p, sc, ce in zip(self.test, prob, scores, cerrs):
                 b = self.base.get(t["name"])
                 png = self._overlay(t, p, sc)
-                items.append({"name": t["name"], "kind": t["kind"], "score": sc, "base": b, "png": png})
+                items.append({"name": t["name"], "kind": t["kind"], "score": sc, "base": b, "png": png,
+                              "cerr": None if ce is None else round(ce, 2),
+                              "cbase": None if self.cbase.get(t["name"]) is None else round(self.cbase[t["name"]], 2)})
                 if sc is None or b is None:
                     continue
                 d = sc - b
@@ -259,10 +276,20 @@ class Lab:
                 else: same += 1
             sc_page = [i["score"] for i in items if i["kind"] == "page"]
             sc_none = [i["score"] for i in items if i["kind"] == "none"]
+            ce = [i["cerr"] for i in items if i["cerr"] is not None]
+            cb = [i["cbase"] for i in items if i["cbase"] is not None]
+            corner = None
+            if ce:
+                corner = {"mean": round(float(np.median(ce)), 2), "le2": sum(e <= 2 for e in ce), "le5": sum(e <= 5 for e in ce),
+                          "n": len(ce)}
+                if cb:
+                    corner.update({"base_mean": round(float(np.median(cb)), 2), "base_le2": sum(e <= 2 for e in cb),
+                                   "base_le5": sum(e <= 5 for e in cb)})
             self.p["test"] = {
                 "items": items, "better": better, "worse": worse, "same": same, "regressions": regress,
                 "mean_iou": round(float(np.mean(sc_page)), 5) if sc_page else None,
                 "bg_clean": round(float(np.mean([s > 0.97 for s in sc_none])), 3) if sc_none else None,
+                "corner": corner,
             }
         self.write()
 
@@ -324,13 +351,58 @@ def guess_quad(path, model_path):
                 p = torch.sigmoid(_model(x))[0, 0].numpy()
     except Exception:
         return None, 0.0
-    ys, xs = np.nonzero(p > 0.5)
-    if len(xs) < 20:
+    quad = mask_to_quad(p, W, H)
+    if quad is None:
         return None, float(p.max())
-    s, d = xs + ys, xs - ys
-    idx = [np.argmin(s), np.argmax(d), np.argmax(s), np.argmin(d)]  # TL, TR, BR, BL
-    quad = [[(xs[i] + 0.5) / 64 * W, (ys[i] + 0.5) / 64 * H] for i in idx]
     return quad, float(p[p > 0.5].mean())
+
+
+# ----------------------------------------------------------------------------------------------- page mask -> corners
+
+def _order_tl_tr_br_bl(pts):
+    pts = np.asarray(pts, np.float64)
+    c = pts.mean(0)
+    pts = pts[np.argsort(np.arctan2(pts[:, 1] - c[1], pts[:, 0] - c[0]))]   # clockwise in image coordinates
+    k = int(np.argmin(pts.sum(1)))                                           # top-left = smallest x + y
+    return np.roll(pts, -k, 0)
+
+
+def mask_to_quad(prob, W, H):
+    """PageNet's 64x64 page probability -> 4 corners (TL, TR, BR, BL) in photo pixels, or None.
+    The mask is upsampled to 256 first (sub-cell corners), then the largest blob's outline is reduced to 4 points
+    (OpenCV when installed, else the extreme points). This is PageNet alone - the app refines the result with
+    straight edges (LineQuad), so its crop is usually a little better than this."""
+    p = np.asarray(Image.fromarray(np.clip(prob * 255, 0, 255).astype(np.uint8)).resize((256, 256), Image.BILINEAR)) > 127
+    if p.sum() < 256:
+        return None
+    sx, sy = W / 256.0, H / 256.0
+    try:
+        import cv2
+        cs, _ = cv2.findContours(p.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        hull = cv2.convexHull(max(cs, key=cv2.contourArea))
+        peri = cv2.arcLength(hull, True)
+        quad = None
+        for f in (0.02, 0.03, 0.04, 0.06, 0.08, 0.1):
+            a = cv2.approxPolyDP(hull, f * peri, True)
+            if len(a) == 4:
+                quad = a[:, 0, :].astype(np.float64); break
+        if quad is None:
+            quad = cv2.boxPoints(cv2.minAreaRect(hull)).astype(np.float64)
+    except ImportError:
+        ys, xs = np.nonzero(p)
+        s, d = xs + ys, xs - ys
+        quad = np.array([[xs[i], ys[i]] for i in (np.argmin(s), np.argmax(d), np.argmax(s), np.argmin(d))], np.float64)
+    quad = (quad + 0.5) * [sx, sy]
+    return _order_tl_tr_br_bl(quad).tolist()
+
+
+def corner_error(quad, gt, W, H):
+    """Largest corner distance, in % of the photo diagonal (the best of the 4 rotations of the corner order)."""
+    if quad is None:
+        return 100.0
+    q, g = np.asarray(quad, np.float64), np.asarray(gt, np.float64)
+    diag = (W * W + H * H) ** 0.5
+    return float(min(np.hypot(*(np.roll(q, k, 0) - g).T).max() for k in range(4)) / diag * 100)
 
 
 # ----------------------------------------------------------------------------------------------- the server
@@ -381,7 +453,19 @@ def make_handler(photos, model_path):
                 return self.send(200, open(f, "rb").read(), ctype)
             if path == "/api/photos":
                 out = []
-                for n in list_photos(photos):
+                names = list_photos(photos)
+                since = None
+                if q.get("review"):
+                    # v3.18: labels/review.json = photos whose label should be checked again (written by the corner
+                    # evaluation). A photo counts as checked once its label was saved after that list was made.
+                    rp = os.path.join(photos, "labels", "review.json")
+                    try:
+                        want = [n for n in json.load(open(rp)) if n in set(names)]
+                        since = os.path.getmtime(rp)
+                        names = want
+                    except (OSError, ValueError):
+                        names = []
+                for n in names:
                     lp = label_path(photos, n)
                     st = None
                     if os.path.exists(lp):
@@ -389,8 +473,10 @@ def make_handler(photos, model_path):
                             st = "none" if json.load(open(lp)).get("page") is False else "done"
                         except ValueError:
                             st = None
+                        if since is not None and os.path.getmtime(lp) <= since:
+                            st = None
                     out.append({"name": n, "state": st})
-                return self.send(200, {"photos": out, "folder": photos})
+                return self.send(200, {"photos": out, "folder": photos, "review": since is not None})
             if path == "/api/label":
                 n = safe_name(q.get("name", [""])[0])
                 if not n or n not in list_photos(photos):
