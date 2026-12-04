@@ -38,6 +38,24 @@ class Prefs(context: Context) {
         get() = sp.getInt("sort_mode", 0)
         set(v) { sp.edit().putInt("sort_mode", v).apply() }
 
+    /**
+     * v3.20 filter for new pages: 0 = Magic (office documents, default), 1 = automatic colour (colour items get the
+     * colour-true filter), 2 = always colour (Lighten).
+     */
+    var defaultFilter: Int
+        get() = sp.getInt("default_filter", 0)
+        set(v) { sp.edit().putInt("default_filter", v).apply() }
+
+    /** v3.21 developer options shown (version line in Settings tapped 7 times). */
+    var devMode: Boolean
+        get() = sp.getBoolean("dev_mode", false)
+        set(v) { sp.edit().putBoolean("dev_mode", v).apply() }
+
+    /** v3.21 keep photos whose automatic crop the user had to correct (TrainingData), off by default. */
+    var collectTraining: Boolean
+        get() = sp.getBoolean("collect_training", false)
+        set(v) { sp.edit().putBoolean("collect_training", v).apply() }
+
     /** v3.13 All documents shown as a grid of page previews (false = list). */
     var gridView: Boolean
         get() = sp.getBoolean("grid_view", false)

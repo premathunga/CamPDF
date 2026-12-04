@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material3.AlertDialog
@@ -81,6 +82,7 @@ fun ReviewScreen(vm: AppViewModel) {
     val page = pages.getOrNull(sel)
     val preview by rememberPageImage(page, 1400)
     var filterOpen by remember { mutableStateOf(false) }
+    var sizeOpen by remember { mutableStateOf(false) }
     // v3.4.1: page index waiting for the "delete page?" confirmation (from the X on a thumbnail or the toolbar)
     var confirmDelete by remember { mutableStateOf(-1) }
 
@@ -154,6 +156,22 @@ fun ReviewScreen(vm: AppViewModel) {
             }
         }
 
+        if (page != null && page.colorHint && page.filter == FilterMode.MAGIC) {
+            // v3.20: a ticket / photo / certificate got the document filter - one tap keeps it in colour
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(c.primaryContainer)
+                    .padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(stringResource(R.string.colour_hint), color = c.onPrimaryContainer, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { vm.setFilter(FilterMode.LIGHTEN) }) { Text(stringResource(R.string.colour_hint_yes)) }
+                TextButton(onClick = { vm.dismissColorHint() }) { Text(stringResource(R.string.colour_hint_no)) }
+            }
+        }
         if (filterOpen && page != null && pages.size > 1) {
             // v3.4.3: one tap gives all pages the filter chosen for this page
             TextButton(
@@ -179,6 +197,9 @@ fun ReviewScreen(vm: AppViewModel) {
         if (filterOpen && page != null && page.filter == FilterMode.MAGIC) {
             MagicStrength(page.id, page.magicLevel) { vm.setMagicLevel(it) }
         }
+        if (sizeOpen && page != null && !vm.idMode) {
+            ItemSize(page.sizeMm) { vm.setSizeMm(it) }
+        }
 
         Row(
             Modifier
@@ -193,7 +214,15 @@ fun ReviewScreen(vm: AppViewModel) {
                 Icons.Rounded.AutoFixHigh,
                 stringResource(R.string.filter),
                 tint = if (filterOpen) c.primary else c.onSurface
-            ) { filterOpen = !filterOpen }
+            ) { filterOpen = !filterOpen; if (filterOpen) sizeOpen = false }
+            if (!vm.idMode) {
+                // v3.19: full page, or a ticket / tag / photo placed on A4 at a chosen size
+                ToolButton(
+                    Icons.Rounded.PhotoSizeSelectLarge,
+                    stringResource(R.string.size_on_a4),
+                    tint = if (sizeOpen) c.primary else c.onSurface
+                ) { sizeOpen = !sizeOpen; if (sizeOpen) filterOpen = false }
+            }
             ToolButton(Icons.Rounded.Delete, stringResource(R.string.delete), tint = c.error) { if (page != null) confirmDelete = sel }
             ToolButton(Icons.Rounded.Edit, stringResource(R.string.sign)) { vm.openSign() }
             // v3.10 Book mode: a photographed two-page spread -> two pages
@@ -269,6 +298,33 @@ private fun filterLabel(mode: FilterMode): String = stringResource(
         FilterMode.MAGIC -> R.string.filter_magic
     }
 )
+
+/**
+ * v3.19: how the page goes into the PDF - filling the page (documents) or as an item on A4 with its long side in cm
+ * (tickets, tags, photos, cards). A photo shows no real size; the app guesses, the user picks.
+ */
+@Composable
+private fun ItemSize(sizeMm: Float, onChange: (Float) -> Unit) {
+    val presets = listOf(0f, 86f, 120f, 152f, 180f, 230f)
+    val opts = if (sizeMm > 0f && presets.none { kotlin.math.abs(it - sizeMm) < 1f }) presets + sizeMm else presets
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(opts.sorted()) { mm ->
+            FilterChip(
+                selected = kotlin.math.abs(mm - sizeMm) < 1f,
+                onClick = { onChange(mm) },
+                label = {
+                    Text(
+                        if (mm == 0f) stringResource(R.string.size_full_page)
+                        else stringResource(R.string.size_cm, String.format(java.util.Locale.US, "%.1f", mm / 10f).removeSuffix(".0"))
+                    )
+                }
+            )
+        }
+    }
+}
 
 /**
  * v3.16 Magic strength: 5 steps, lighter (-2) .. Auto (0) .. stronger (+2). The page is re-rendered only when the

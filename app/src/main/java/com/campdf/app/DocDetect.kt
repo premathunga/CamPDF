@@ -62,7 +62,9 @@ object DocDetect {
     @Volatile var SNAP_BEFORE_HIRES = false
     /** Smallest edge-support score the network-derived candidates get in the fusion (v3.17 and before: 0.35). */
     @Volatile var NET_MIN_S = 0.55f
-    @Volatile var HIRES_MAX = 0.03f     // largest corner move the refit may make (share of the long side)
+    @Volatile var HIRES_MAX = 0.03f
+    /** v3.19: smallest page area (share of the frame) a candidate may cover - tickets and tags are small (was 0.08). */
+    @Volatile var MIN_AREA = 0.08f     // largest corner move the refit may make (share of the long side)
 
     /** PageNet page probability, resampled to the w x h analysis image (null when the model is unavailable). */
     private fun pageProb(px: IntArray, w: Int, h: Int): FloatArray? {
@@ -1183,7 +1185,7 @@ object DocDetect {
         val comp = largestComponent(mask, w, h) ?: return null
         val total = w * h
         val areaFrac = comp.size.toFloat() / total
-        if (areaFrac < 0.08f || areaFrac > 0.985f) return null
+        if (areaFrac < MIN_AREA || areaFrac > 0.985f) return null
 
         // boundary points via erosion ring (R5 fix: robust against row-spanning slivers)
         val compMask = BooleanArray(total)

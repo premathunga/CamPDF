@@ -58,7 +58,7 @@
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
         <button class="pri" id="bOk">Accept · Enter</button><button id="bSkip">Skip · S</button>
-        <button id="bNone">Not a page · N</button><button id="bUndo">Undo · Z</button><button id="bReset">Model guess · G</button>
+        <button id="bNone">Not a page · N</button><button id="bUndo">Undo · Z</button><button id="bReset">Model guess · G</button><button id="bColor" aria-pressed="false">Colour: no · C</button>
       </div>
     </section>
     <section class="card" style="flex:1 1 220px;max-width:300px"><h2>Keys</h2>
@@ -68,6 +68,7 @@
       <div class="kv"><kbd>N</kbd><span>not a page (background)</span></div>
       <div class="kv"><kbd>Z</kbd><span>undo</span></div>
       <div class="kv"><kbd>G</kbd><span>back to the model's guess</span></div>
+      <div class="kv"><kbd>C</kbd><span>colour item (photo, ticket, certificate...)</span></div>
       <div class="sub" style="margin-top:12px">Corners go in order: top-left, top-right, bottom-right, bottom-left of the page. Saved as <b>tune/labels/&lt;photo&gt;.json</b> in photo pixels. Photos and labels never leave this computer.</div>
     </section>
   </div>
@@ -75,7 +76,8 @@
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let photos = [], cur = -1, real = [1, 1], quad = null, guess = null, hist = [], drag = -1;
+let photos = [], cur = -1, real = [1, 1], quad = null, guess = null, hist = [], drag = -1, color = false;
+function showColor() { const b = $("#bColor"); b.textContent = (color ? "Colour: YES" : "Colour: no") + " · C"; b.setAttribute("aria-pressed", color); b.classList.toggle("pri", color); }
 // v3.18: /label?review=1 shows only the photos listed in tune/labels/review.json, with their saved label
 const REVIEW = new URLSearchParams(location.search).has("review");
 if (REVIEW) {
@@ -109,7 +111,8 @@ async function open(i) {
   $("#img").src = "/photo/" + encodeURIComponent(p.name);
   $("#img").alt = p.name;
   const inset = [[.12, .1], [.88, .1], [.88, .9], [.12, .9]].map(([x, y]) => [x * real[0], y * real[1]]);
-  guess = lab.source === "model" ? lab.quad : inset;
+  guess = lab.source === "model" ? lab.quad : null;
+  color = !!lab.color; showColor();
   quad = (lab.quad || inset).map(q => q.slice());
   hist = [];
   $("#src").innerHTML = lab.source === "saved" ? (lab.page === false ? '<span style="color:#94A3B8">saved as: not a page</span>' : '<span style="color:#34D399">saved label</span>')
@@ -155,16 +158,23 @@ async function save(body) {
   return true;
 }
 function next() { const i = photos.findIndex((p, k) => k > cur && !p.state); open(i >= 0 ? i : Math.min(cur + 1, photos.length - 1)); }
-async function accept() { if (cur < 0) return; if (await save({name: photos[cur].name, quad})) { photos[cur].state = "done"; await loadList(true); next(); } }
+async function accept() { if (cur < 0) return; if (await save({name: photos[cur].name, quad, color})) { photos[cur].state = "done"; await loadList(true); next(); } }
 async function notPage() { if (cur < 0) return; if (await save({name: photos[cur].name, page: false})) { photos[cur].state = "none"; await loadList(true); next(); } }
 function undo() { if (hist.length) { quad = hist.pop(); draw(); } }
-function reset() { if (guess) { hist.push(quad.map(q => q.slice())); quad = guess.map(q => q.slice()); draw(); } }
+async function reset() {
+  if (!guess && cur >= 0) {   // saved label: ask the model for its guess now
+    const g = await fetch("/api/label?guess=1&name=" + encodeURIComponent(photos[cur].name)).then(r => r.json()).catch(() => ({}));
+    if (g.quad) guess = g.quad;
+  }
+  if (guess) { hist.push(quad.map(q => q.slice())); quad = guess.map(q => q.slice()); draw(); }
+}
+$("#bColor").onclick = () => { color = !color; showColor(); };
 $("#bOk").onclick = accept; $("#bNone").onclick = notPage; $("#bSkip").onclick = next; $("#bUndo").onclick = undo; $("#bReset").onclick = reset;
 document.addEventListener("keydown", e => {
   if (e.target.closest("input,textarea")) return;
   const k = e.key.toLowerCase();
   if (k === "enter") { e.preventDefault(); accept(); } else if (k === "s") next(); else if (k === "n") notPage();
-  else if (k === "z") undo(); else if (k === "g") reset();
+  else if (k === "z") undo(); else if (k === "g") reset(); else if (k === "c") { color = !color; showColor(); }
 });
 loadList(false);
 </script>

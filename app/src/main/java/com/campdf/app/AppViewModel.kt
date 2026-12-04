@@ -77,6 +77,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var removeFingers by mutableStateOf(prefs.removeFingers)
     var appLock by mutableStateOf(prefs.appLock)
     var sortMode by mutableIntStateOf(prefs.sortMode)
+    var defaultFilter by mutableIntStateOf(prefs.defaultFilter)
+    var devMode by mutableStateOf(prefs.devMode)
+    var collectTraining by mutableStateOf(prefs.collectTraining)
+    var trainingCount by mutableIntStateOf(0)
 
     private var idCounter = System.currentTimeMillis()
 
@@ -467,10 +471,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun confirmCrop(c: FloatArray) {
+    /**
+     * [auto] / [autoTried] (v3.21): what automatic detection gave on the crop screen - with developer training
+     * collection on, a photo whose corners the user had to move is kept for training (TrainingData).
+     */
+    fun confirmCrop(c: FloatArray, auto: FloatArray? = null, autoTried: Boolean = false) {
         val raw = cropSourcePath ?: return
+        if (collectTraining && autoTried) {
+            val app = getApplication<Application>()
+            val corners = c.copyOf()
+            viewModelScope.launch(Dispatchers.IO) {
+                if (runCatching { TrainingData.record(app, raw, auto, corners) }.getOrDefault(false)) {
+                    val n = TrainingData.count(app)
+                    withContext(Dispatchers.Main) { trainingCount = n }
+                }
+            }
+        }
         val editIdx = cropEditIndex
         var sideways = false
+        var autoSize = 0f
+        var colourItem = false
         viewModelScope.launch {
             busy = true
             val result = withContext(Dispatchers.Default) {
@@ -484,7 +504,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         Imaging.saveJpeg(warped, f, 94)
                         // v3.10: a page lying sideways is pointed out (the user turns it with Rotate)
                         if (runCatching { Imaging.looksSideways(warped) }.getOrDefault(false)) sideways = true
-                        runCatching { Imaging.autoFilter(warped) }.getOrDefault(FilterMode.MAGIC)
+                        if (!idMode) autoSize = runCatching { Imaging.autoSizeMm(warped) }.getOrDefault(0f)
+                        // v3.20: Magic by default (office documents first); colour only when chosen in Settings,
+                        // otherwise a colour item gets a "keep it in colour?" offer in Review
+                        colourItem = !idMode && runCatching { Imaging.needsColour(warped) }.getOrDefault(false)
+                        when (defaultFilter) {
+                            1 -> if (colourItem) FilterMode.LIGHTEN else FilterMode.MAGIC
+                            2 -> FilterMode.LIGHTEN
+                            else -> FilterMode.MAGIC
+                        }
                     } finally { warped.recycle() }
                     Triple(id, f.absolutePath, auto)
                 }.getOrNull()
@@ -503,7 +531,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // v3.8.1 ID copies: Lighten - a plain, colour-true brightening. Magic / Enhance re-balance the light and
                 // turned the security print of a laminated NIC into strong orange / yellow (phone test); Lighten kept
                 // the card as it looks.
-                pages.add(PageItem(id, raw, basePath, corners, filter = if (idMode) FilterMode.LIGHTEN else auto))
+                pages.add(PageItem(id, raw, basePath, corners, filter = if (idMode) FilterMode.LIGHTEN else auto, sizeMm = autoSize,
+                    colorHint = colourItem && auto == FilterMode.MAGIC))
                 if (cropQueue.isNotEmpty()) cropQueue.removeAt(0)
                 if (cropQueue.isEmpty()) {
                     selected = pages.lastIndex
@@ -566,7 +595,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFilter(mode: FilterMode) {
         val i = selected
-        pages.getOrNull(i)?.let { pages[i] = it.copy(filter = mode) }
+        pages.getOrNull(i)?.let { pages[i] = it.copy(filter = mode, colorHint = false) }
+    }
+
+    /** v3.20: "keep it in colour?" answered no. */
+    fun dismissColorHint() {
+        val i = selected
+        pages.getOrNull(i)?.let { if (it.colorHint) pages[i] = it.copy(colorHint = false) }
+    }
+
+    /** v3.19: size of the current page on A4 (0 = full page, else the item's long side in mm). */
+    fun setSizeMm(mm: Float) {
+        val i = selected
+        pages.getOrNull(i)?.let { if (it.sizeMm != mm) pages[i] = it.copy(sizeMm = mm.coerceIn(0f, 290f)) }
     }
 
     /** v3.16: Magic strength of the current page (-2..+2, 0 = auto). */
@@ -660,6 +701,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * High: 3508 px / quality 94 for A4-scale printing; Balanced: 3000 px / quality 92;
      * Compact: 2000 px / quality 82. The higher JPEG floors preserve small text and thin strokes.
      */
+    /** PDF box (A4 page, image at its size in points): long side [mm], centred, 20 mm from the top, within 12 mm margins. */
+    private fun itemOnA4(w: Int, h: Int, mm: Float): FloatArray {
+        val pw = 595.28f; val ph = 841.89f
+        val long = mm * 72f / 25.4f
+        var dw = if (w >= h) long else long * w / h.coerceAtLeast(1)
+        var dh = if (w >= h) long * h / w.coerceAtLeast(1) else long
+        val k = minOf(1f, (pw - 68f) / dw, (ph - 96f) / dh)
+        dw *= k; dh *= k
+        return floatArrayOf(pw, ph, (pw - dw) / 2f, ph - 57f - dh, dw, dh)
+    }
+
     private fun buildPdf(target: File, list: List<PageItem>, quality: Int) {
         val (maxDim, jpegQuality) = when (quality) {
             0 -> 3508 to 94
@@ -688,6 +740,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 // v3.10: black-and-white pages (no signature in colour on them) are stored with 1 bit per pixel
                 when {
+                    // v3.19: a small item on an A4 page at its (guessed) size, centred near the top
+                    item.sizeMm > 0f && !item.exactA4 -> PdfPage(Imaging.toJpeg(bm, jpegQuality), bm.width, bm.height,
+                        box = itemOnA4(bm.width, bm.height, item.sizeMm))
                     item.filter == FilterMode.BW && item.stamps.isEmpty() -> PageImages.bitonal(bm, item.exactA4)
                     // v3.10 Compact: documents as MRC (sharp black text + small background), ~2.5x smaller
                     quality == 2 && item.filter == FilterMode.MAGIC && item.stamps.isEmpty() && !item.exactA4 ->
@@ -1120,7 +1175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val j = JSONObject()
             j.put("id", p.id); j.put("raw", p.rawPath); j.put("base", p.basePath)
             p.corners?.let { c -> j.put("corners", JSONArray().apply { c.forEach { put(it.toDouble()) } }) }
-            j.put("rot", p.rotation); j.put("filter", p.filter.name); j.put("rev", p.rev); j.put("exactA4", p.exactA4); j.put("mlvl", p.magicLevel)
+            j.put("rot", p.rotation); j.put("filter", p.filter.name); j.put("rev", p.rev); j.put("exactA4", p.exactA4); j.put("mlvl", p.magicLevel); j.put("size", p.sizeMm.toDouble()); j.put("chint", p.colorHint)
             val st = JSONArray()
             for (s in p.stamps) st.put(JSONObject().put("p", s.sigPath).put("fx", s.fx.toDouble()).put("fy", s.fy.toDouble()).put("fw", s.fw.toDouble()))
             j.put("stamps", st)
@@ -1163,7 +1218,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     PageItem(
                         j.getLong("id"), j.getString("raw"), base, corners, j.optInt("rot"),
                         runCatching { FilterMode.valueOf(j.getString("filter")) }.getOrDefault(FilterMode.MAGIC),
-                        j.optInt("rev"), stamps, j.optBoolean("exactA4"), j.optInt("mlvl").coerceIn(-2, 2)
+                        j.optInt("rev"), stamps, j.optBoolean("exactA4"), j.optInt("mlvl").coerceIn(-2, 2),
+                        j.optDouble("size", 0.0).toFloat().coerceIn(0f, 290f),
+                        j.optBoolean("chint")
                     )
                 )
             }
@@ -1185,6 +1242,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTheme(v: Int) { themeMode = v; prefs.theme = v }
     fun updateDefaultQuality(v: Int) { defaultQuality = v; prefs.quality = v }
+    fun unlockDevMode() { devMode = true; prefs.devMode = true; refreshTrainingCount() }
+    fun updateCollectTraining(v: Boolean) { collectTraining = v; prefs.collectTraining = v; refreshTrainingCount() }
+    fun refreshTrainingCount() {
+        val app = getApplication<Application>()
+        viewModelScope.launch { trainingCount = withContext(Dispatchers.IO) { TrainingData.count(app) } }
+    }
+    fun exportTraining(uri: Uri) {
+        val app = getApplication<Application>()
+        tool({ TrainingData.exportZip(app, uri) }) { n -> message = str(R.string.training_exported, n) }
+    }
+    fun clearTraining() {
+        val app = getApplication<Application>()
+        tool({ TrainingData.clear(app) }) { refreshTrainingCount() }
+    }
+    fun updateDefaultFilter(v: Int) { defaultFilter = v.coerceIn(0, 2); prefs.defaultFilter = defaultFilter }
     fun updateAutoDetect(v: Boolean) { autoDetect = v; prefs.autoDetect = v }
     fun updateAutoCapture(v: Boolean) { autoCapture = v; prefs.autoCapture = v }
     fun updateRemoveFingers(v: Boolean) {

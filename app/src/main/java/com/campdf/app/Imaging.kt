@@ -730,31 +730,109 @@ object Imaging {
         return vc > vr * 2.5 && vc > 0.8
     }
 
-    fun autoFilter(page: Bitmap): FilterMode {
-        val s = minOf(1f, 240f / maxOf(page.width, page.height))
+    /**
+     * v3.19 Auto filter: does this (cropped) page have to stay in colour? Tickets, tags, photos, coloured / cream
+     * certificates, receipts with red print, pages with colour logos or seals get LIGHTEN (plain, colour-true);
+     * black-and-white documents - also with blue / purple pen and stamps - get MAGIC.
+     * Measured after balancing on the page's own paper colour (median of the brightest 40 %):
+     *  - warm: pixels clearly coloured (chroma > 40) that are not blue / purple (ink, stamps) - logos, seals, print
+     *  - sat: mean chroma; tint: how coloured the paper itself is; photo: saturated mid-tones (pictures)
+     * Tuned on 81 labelled photos + 161 document pages (tools/ml lab, "Colour" flag): 36 of 51 colour items found, no
+     * document turned colour. Missed: faint pink / blue-logo pages, which look like white paper to the camera.
+     */
+    fun autoFilter(page: Bitmap): FilterMode = if (needsColour(page)) FilterMode.LIGHTEN else FilterMode.MAGIC
+
+    /** v3.19: the measurements behind [autoFilter] (warm %, sat, tint %, photo %). */
+    fun colourStats(page: Bitmap): FloatArray {
+        val s = minOf(1f, 300f / maxOf(page.width, page.height))
         val sm = if (s < 1f) Bitmap.createScaledBitmap(page, maxOf(1, (page.width * s).toInt()), maxOf(1, (page.height * s).toInt()), true) else page
-        val n = sm.width * sm.height
-        val px = IntArray(n)
-        sm.getPixels(px, 0, sm.width, 0, 0, sm.width, sm.height)
+        val w = sm.width; val h = sm.height
+        val all = IntArray(w * h)
+        sm.getPixels(all, 0, w, 0, 0, w, h)
         if (sm !== page) sm.recycle()
-        fun p90(shift: Int): Float {
-            val h = IntArray(256)
-            for (p in px) h[(p shr shift) and 255]++
-            var acc = 0
-            for (v in 255 downTo 0) { acc += h[v]; if (acc >= n / 10) return maxOf(1, v).toFloat() }
-            return 255f
+        val m = (minOf(w, h) * 0.05f).toInt()   // crop borders carry background
+        val n = (w - 2 * m) * (h - 2 * m)
+        if (n < 16) return floatArrayOf(0f, 0f, 0f, 0f)
+        val px = IntArray(n)
+        var k = 0
+        for (y in m until h - m) for (x in m until w - m) px[k++] = all[y * w + x]
+        val lum = FloatArray(n) { val p = px[it]; ((p shr 16) and 255) * 0.299f + ((p shr 8) and 255) * 0.587f + (p and 255) * 0.114f }
+        val hist = IntArray(256)
+        for (v in lum) hist[v.toInt().coerceIn(0, 255)]++
+        var acc = 0; var thr = 255
+        for (v in 0 until 256) { acc += hist[v]; if (acc >= n * 0.6f) { thr = v; break } }
+        // paper colour: per-channel median of the brightest 40 %
+        val hr = IntArray(256); val hg = IntArray(256); val hb = IntArray(256)
+        var cnt = 0
+        for (i in 0 until n) if (lum[i] >= thr) {
+            val p = px[i]; hr[(p shr 16) and 255]++; hg[(p shr 8) and 255]++; hb[p and 255]++; cnt++
         }
-        val wr = 255f / p90(16)
-        val wg = 255f / p90(8)
-        val wb = 255f / p90(0)
-        var colored = 0
-        for (p in px) {
-            val r = minOf(255f, ((p shr 16) and 255) * wr)
-            val g = minOf(255f, ((p shr 8) and 255) * wg)
-            val b = minOf(255f, (p and 255) * wb)
-            if (maxOf(r, maxOf(g, b)) - minOf(r, minOf(g, b)) > 45f) colored++
+        fun med(hh: IntArray): Float { var a = 0; for (v in 0 until 256) { a += hh[v]; if (a * 2 >= cnt) return v.toFloat() }; return 255f }
+        val pr = med(hr).coerceAtLeast(1f); val pg = med(hg).coerceAtLeast(1f); val pb = med(hb).coerceAtLeast(1f)
+        val pL = (pr * 0.299f + pg * 0.587f + pb * 0.114f).coerceAtLeast(1f)
+        val tint = (maxOf(pr, maxOf(pg, pb)) - minOf(pr, minOf(pg, pb))) / pL * 100f
+        var warm = 0; var photo = 0; var satSum = 0.0
+        val sq3 = sqrt(3f)
+        for (i in 0 until n) {
+            val p = px[i]
+            val r = ((p shr 16) and 255) * pL / pr; val g = ((p shr 8) and 255) * pL / pg; val b = (p and 255) * pL / pb
+            val ch = (maxOf(r, maxOf(g, b)) - minOf(r, minOf(g, b))) / pL * 255f
+            satSum += ch
+            var hue = Math.toDegrees(kotlin.math.atan2((sq3 * (g - b)).toDouble(), (2 * r - g - b).toDouble())).toFloat()
+            if (hue < 0) hue += 360f
+            if (ch > 40f && !(hue > 190f && hue < 290f)) warm++
+            val ln = lum[i] / pL
+            if (ln > 0.15f && ln < 0.75f && ch > 18f) photo++
         }
-        return if (colored > n * 0.20f) FilterMode.LIGHTEN else FilterMode.MAGIC
+        return floatArrayOf(warm * 100f / n, (satSum / n).toFloat(), tint, photo * 100f / n)
+    }
+
+    /** v3.19: colour item (see [autoFilter]). */
+    fun needsColour(page: Bitmap): Boolean {
+        val (warm, sat, tint, photo) = colourStats(page)
+        return warm >= 2f || sat >= 16f || tint >= 14f || photo >= 25f
+    }
+
+    /**
+     * v3.19: does this crop look like a small item rather than a sheet of paper? Returns the long side in mm to place
+     * it on an A4 page with (0 = a normal page that fills the PDF page).
+     *  - narrow shapes (long / short >= 2.1): tickets, receipts, tags (1.8 also caught long computer print-outs) - the short side is taken as ~76 mm (lottery
+     *    and bus tickets, thermal receipts are 57 - 80 mm wide), the long side follows, at most 270 mm;
+     *  - printed photos: mostly saturated mid-tones with dark areas (people, trees) - 6 x 4 in (152 mm).
+     * Everything else (letters, forms, certificates, ID copies) stays a full page. The guess can be wrong (a photo
+     * shows no real size), so the user can change it in Review.
+     */
+    fun autoSizeMm(page: Bitmap): Float {
+        val w = page.width; val h = page.height
+        if (w < 8 || h < 8) return 0f
+        val aspect = maxOf(w, h).toFloat() / minOf(w, h)
+        if (aspect >= 2.1f) return minOf(270f, 76f * aspect)
+        val s = minOf(1f, 300f / maxOf(w, h))
+        val sm = if (s < 1f) Bitmap.createScaledBitmap(page, maxOf(1, (w * s).toInt()), maxOf(1, (h * s).toInt()), true) else page
+        val sw = sm.width; val sh = sm.height
+        val px = IntArray(sw * sh)
+        sm.getPixels(px, 0, sw, 0, 0, sw, sh)
+        if (sm !== page) sm.recycle()
+        val m = (minOf(sw, sh) * 0.04f).toInt()
+        val lum = ArrayList<Float>(px.size)
+        for (y in m until sh - m) for (x in m until sw - m) {
+            val p = px[y * sw + x]
+            lum.add(((p shr 16) and 255) * 0.299f + ((p shr 8) and 255) * 0.587f + (p and 255) * 0.114f)
+        }
+        if (lum.isEmpty()) return 0f
+        val sorted = lum.sorted()
+        val paperL = sorted[(sorted.size * 0.8f).toInt().coerceAtMost(sorted.size - 1)].coerceAtLeast(30f)
+        var photo = 0; var dark = 0; var n = 0
+        for (y in m until sh - m) for (x in m until sw - m) {
+            val p = px[y * sw + x]
+            val r = (p shr 16) and 255; val g = (p shr 8) and 255; val b = p and 255
+            val l = (r * 0.299f + g * 0.587f + b * 0.114f) / paperL
+            val ch = (maxOf(r, maxOf(g, b)) - minOf(r, minOf(g, b))) * 255f / paperL
+            if (l > 0.15f && l < 0.75f && ch > 18f) photo++
+            if (l < 0.35f) dark++
+            n++
+        }
+        return if (photo >= n * 0.40f && dark >= n * 0.25f) 152f else 0f
     }
 
     /** [magicLevel] (v3.16): the Magic strength slider, -2 (lighter, cleaner paper) .. 0 (auto) .. +2 (stronger ink). */

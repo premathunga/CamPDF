@@ -482,7 +482,7 @@ def make_handler(photos, model_path):
                 if not n or n not in list_photos(photos):
                     return self.send(404, {"error": "no such photo"})
                 lp = label_path(photos, n)
-                if os.path.exists(lp):
+                if os.path.exists(lp) and not q.get("guess"):
                     try:
                         d = json.load(open(lp)); d["source"] = "saved"; return self.send(200, d)
                     except ValueError:
@@ -540,6 +540,8 @@ def make_handler(photos, model_path):
                     except (KeyError, TypeError, ValueError, AssertionError):
                         return self.send(400, {"error": "need 4 corners"})
                     d = {"quad": quad}
+                if isinstance(body.get("color"), bool):
+                    d["color"] = body["color"]   # v3.19: the page should stay in colour (photo, ticket, certificate)
                 d["saved"] = time.strftime("%Y-%m-%d %H:%M:%S")
                 with open(label_path(photos, name), "w") as f:
                     json.dump(d, f)
@@ -584,7 +586,20 @@ def split(a):
             pages.append(n)
     if len(pages) < a.test + 5:
         print(f"only {len(pages)} labelled photos - label more first"); return
-    test = sorted(random.Random(a.seed).sample(pages, a.test))
+    # v3.19: copies / bursts of one shot (IMG_x.jpg, IMG_x(1).jpg, IMG_x_1.jpg) go to the same side, else the
+    # test set would contain photos the network was trained on
+    import re
+    groups = {}
+    for n in pages:
+        groups.setdefault(re.sub(r"(\(\d+\)|_\d)$", "", os.path.splitext(n)[0]), []).append(n)
+    keys = sorted(groups)
+    random.Random(a.seed).shuffle(keys)
+    test = []
+    for k in keys:
+        if len(test) >= a.test:
+            break
+        test += groups[k]
+    test = sorted(test)
     os.makedirs(os.path.dirname(sp), exist_ok=True)
     json.dump({"test": test, "made": time.strftime("%Y-%m-%d %H:%M")}, open(sp, "w"), indent=1)
     print(f"test ({len(test)}):", ", ".join(test))

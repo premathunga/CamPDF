@@ -6,6 +6,7 @@ fun main(args: Array<String>) {
     System.getProperty("model")?.let { PageNet.load(File(it).readBytes()) }
     System.getProperty("snap")?.let { DocDetect.SNAP_BEFORE_HIRES = it == "1" }
     System.getProperty("nms")?.let { DocDetect.NET_MIN_S = it.toFloat() }
+    System.getProperty("ma")?.let { DocDetect.MIN_AREA = it.toFloat() }
     System.getProperty("hm")?.let { DocDetect.HIRES_MAX = it.toFloat() }
     System.getProperty("ti")?.let { DocDetect.TRUST_IOU = it.toFloat() }
     System.getProperty("fs")?.let { DocDetect.FUSE_S = it.toDouble() }; System.getProperty("fi")?.let { DocDetect.FUSE_IOU = it.toDouble() }

@@ -96,6 +96,10 @@ fun CropScreen(vm: AppViewModel) {
         return abs(area2) * 0.5f >= 0.025f
     }
 
+    // v3.21: the automatic result, for the developer training collection (see AppViewModel.confirmCrop)
+    var autoRes by remember(path) { mutableStateOf<FloatArray?>(null) }
+    var autoTried by remember(path) { mutableStateOf(false) }
+
     LaunchedEffect(path) {
         ready = false
         val init: FloatArray = when {
@@ -103,6 +107,7 @@ fun CropScreen(vm: AppViewModel) {
             vm.autoDetect -> {
                 val d = withContext(Dispatchers.Default) { Imaging.detectCornersOrNull(path) }
                 autoFailed = d == null
+                autoRes = d; autoTried = true
                 d ?: INSET
             }
             else -> FULL
@@ -252,6 +257,7 @@ fun CropScreen(vm: AppViewModel) {
                 scope.launch {
                     val a = withContext(Dispatchers.Default) { Imaging.detectCornersOrNull(path) }
                     autoFailed = a == null
+                    autoRes = a; autoTried = true
                     setCorners(a ?: INSET)
                 }
             }
@@ -262,7 +268,7 @@ fun CropScreen(vm: AppViewModel) {
                     out[2 * i] = pts[i].x
                     out[2 * i + 1] = pts[i].y
                 }
-                vm.confirmCrop(out)
+                vm.confirmCrop(out, autoRes, autoTried)
             }
         }
     }

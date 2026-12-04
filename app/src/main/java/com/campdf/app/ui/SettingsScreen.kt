@@ -31,6 +31,11 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +58,12 @@ fun SettingsScreen(vm: AppViewModel) {
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) vm.exportAll(tree)
     }
+    // v3.21 developer options: tap the version line 7 times
+    val trainingZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) vm.exportTraining(uri)
+    }
+    var taps by remember { mutableIntStateOf(0) }
+    LaunchedEffect(vm.devMode) { if (vm.devMode) vm.refreshTrainingCount() }
 
     val tag = AppCompatDelegate.getApplicationLocales().toLanguageTags()
     val lang = if (tag.isNotEmpty()) tag.substringBefore('-') else Locale.getDefault().language
@@ -105,6 +116,21 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
 
+            // v3.20: filter for new pages - Magic for office documents, or colour
+            AppCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Label(stringResource(R.string.default_filter))
+                    Segmented(
+                        listOf(stringResource(R.string.filter_magic), stringResource(R.string.filter_auto_colour), stringResource(R.string.filter_colour)),
+                        vm.defaultFilter
+                    ) { vm.updateDefaultFilter(it) }
+                    Text(
+                        stringResource(when (vm.defaultFilter) { 1 -> R.string.default_filter_auto_d; 2 -> R.string.default_filter_colour_d; else -> R.string.default_filter_magic_d }),
+                        color = c.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp
+                    )
+                }
+            }
+
             AppCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     SwitchRow(stringResource(R.string.auto_detect), stringResource(R.string.auto_detect_d), vm.autoDetect) { vm.updateAutoDetect(it) }
@@ -139,12 +165,36 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
 
+            if (vm.devMode) {
+                // v3.21: photos whose automatic crop had to be corrected, for training PageNet (tools/ml)
+                AppCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SwitchRow(stringResource(R.string.training_collect), stringResource(R.string.training_collect_d), vm.collectTraining) {
+                            vm.updateCollectTraining(it)
+                        }
+                        Text(stringResource(R.string.training_count, vm.trainingCount), color = c.onSurfaceVariant, fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SecondaryButton(stringResource(R.string.training_export), Modifier.weight(1f), icon = Icons.Rounded.SaveAlt) {
+                                if (vm.trainingCount == 0) Toast.makeText(ctx, R.string.training_none, Toast.LENGTH_SHORT).show()
+                                else trainingZip.launch("campdf-training.zip")
+                            }
+                            SecondaryButton(stringResource(R.string.training_clear), Modifier.weight(1f)) { vm.clearTraining() }
+                        }
+                    }
+                }
+            }
+
             Text(
                 stringResource(R.string.about, appVersion(ctx)),
                 color = c.onSurfaceVariant,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).clickable {
+                    if (!vm.devMode && ++taps >= 7) {
+                        vm.unlockDevMode()
+                        Toast.makeText(ctx, R.string.dev_unlocked, Toast.LENGTH_SHORT).show()
+                    }
+                }
             )
             Spacer(Modifier.navigationBarsPadding())
         }

@@ -120,6 +120,110 @@ def make_document(w, h):
 
 # ---------------------------------------------------------------- backgrounds
 
+# ---------------------------------------------------------------- v3.19: small / colourful items
+# Tickets, tags, photos, cards, certificates: often small in the frame, any aspect, strong colours. The network only
+# saw A4-like white pages before, so a red lottery ticket on blue cloth or a photo held in a hand was missed.
+
+def _font(size):
+    try:
+        return ImageFont.truetype(random.choice(FONTS), max(8, int(size)))
+    except Exception:
+        return ImageFont.load_default()
+
+
+def _sat_colour():
+    import colorsys
+    r, g, b = colorsys.hsv_to_rgb(random.random(), rnd(0.45, 1.0), rnd(0.45, 1.0))
+    return (int(r * 255), int(g * 255), int(b * 255))
+
+
+def make_photo(w, h):
+    """a printed photo: smooth colourful scene + a few blobs (people, trees) + optional white border."""
+    a = np.zeros((h, w, 3), np.float32)
+    for c in range(3):
+        a[..., c] = smooth_noise(h, w, rnd(40, 160), 4) * rnd(120, 255)
+    a = a * 0.6 + np.array(_sat_colour(), np.float32) * 0.4
+    img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(img)
+    for _ in range(random.randint(3, 14)):
+        x, y = random.randint(0, w), random.randint(int(h * 0.2), h)
+        rw, rh = int(w * rnd(0.03, 0.12)), int(h * rnd(0.15, 0.5))
+        d.rectangle([x, y, x + rw, y + rh], fill=_sat_colour() if random.random() < 0.6 else (random.randint(10, 70),) * 3)
+        d.ellipse([x, y - rw, x + rw, y], fill=(random.randint(120, 200), random.randint(80, 140), random.randint(60, 110)))
+    if random.random() < 0.4:
+        bw = int(min(w, h) * rnd(0.02, 0.06))
+        frame = Image.new("RGB", (w, h), (248, 248, 245))
+        frame.paste(img.resize((w - 2 * bw, h - 2 * bw)), (bw, bw))
+        img = frame
+    return img
+
+
+def make_ticket(w, h):
+    """lottery / bus / cinema ticket: saturated background, big coloured title, numbers, barcode."""
+    img = Image.new("RGB", (w, h), _sat_colour() if random.random() < 0.7 else paper_colour())
+    d = ImageDraw.Draw(img)
+    for _ in range(random.randint(1, 3)):  # colour bands
+        y = random.randint(0, h)
+        d.rectangle([0, y, w, y + int(h * rnd(0.05, 0.25))], fill=_sat_colour())
+    y = int(h * rnd(0.03, 0.15))
+    for _ in range(random.randint(2, 7)):
+        f = _font(min(w, h) * rnd(0.06, 0.18))
+        d.text((int(w * rnd(0.05, 0.3)), y), "".join(random.choice("0123456789ABCDEFලකසතපම") for _ in range(random.randint(3, 10))),
+               fill=_sat_colour() if random.random() < 0.6 else (20, 20, 20), font=f)
+        y += int(h * rnd(0.08, 0.2))
+    if random.random() < 0.6:  # barcode
+        bx, by = int(w * 0.1), int(h * rnd(0.7, 0.85))
+        while bx < w * 0.9:
+            bw = random.randint(1, 4)
+            d.rectangle([bx, by, bx + bw, by + int(h * 0.1)], fill=(10, 10, 10))
+            bx += bw + random.randint(1, 4)
+    return img
+
+
+def make_tag(w, h):
+    """clothes / price tag: plain dark or light card, hole near the top, a logo and a little text."""
+    base = random.choice([(25, 25, 28), (235, 235, 230), _sat_colour(), (200, 190, 170)])
+    img = Image.new("RGB", (w, h), base)
+    d = ImageDraw.Draw(img)
+    ink = (235, 235, 235) if sum(base) < 300 else (30, 30, 30)
+    r = int(w * 0.04)
+    d.ellipse([w // 2 - r, int(h * 0.06), w // 2 + r, int(h * 0.06) + 2 * r], fill=(90, 90, 90))
+    f = _font(w * rnd(0.3, 0.6))
+    d.text((int(w * 0.2), int(h * rnd(0.25, 0.45))), random.choice("ABCDEFGHKMRSXZ"), fill=ink, font=f)
+    d.text((int(w * 0.2), int(h * 0.85)), "".join(random.choice("ABCDEFGHIJKLMNOP") for _ in range(5)), fill=ink, font=_font(w * 0.09))
+    return img
+
+
+def make_certificate(w, h):
+    """certificate: cream / yellow / coloured paper, ornate border, centred titles, logo and seal."""
+    paper = random.choice([(245, 238, 210), (250, 244, 225), (240, 228, 190), (235, 245, 225), (250, 250, 248), (238, 232, 215)])
+    img = make_document(w, h)
+    a = np.asarray(img).astype(np.float32) * (np.array(paper, np.float32) / 250.0)
+    img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(img)
+    col = _sat_colour() if random.random() < 0.6 else (90, 70, 30)
+    m = int(min(w, h) * rnd(0.02, 0.05))
+    for k in range(random.randint(1, 3)):
+        d.rectangle([m + k * 6, m + k * 6, w - m - k * 6, h - m - k * 6], outline=col, width=random.randint(2, 6))
+    d.text((int(w * 0.2), int(h * 0.12)), "CERTIFICATE", fill=col, font=_font(w * 0.08))
+    if random.random() < 0.7:  # seal
+        r = int(w * rnd(0.05, 0.09)); x, y = int(w * rnd(0.6, 0.8)), int(h * rnd(0.7, 0.85))
+        d.ellipse([x - r, y - r, x + r, y + r], fill=random.choice([(200, 20, 30), (190, 150, 40), (30, 60, 160)]))
+    return img
+
+
+def make_item(w, h):
+    """one of the small / colourful item kinds, w x h pixels."""
+    k = random.random()
+    if k < 0.3:
+        return make_photo(w, h)
+    if k < 0.55:
+        return make_ticket(w, h)
+    if k < 0.7:
+        return make_tag(w, h)
+    return make_certificate(w, h)
+
+
 def smooth_noise(h, w, scale, octaves=3):
     out = np.zeros((h, w), np.float32)
     amp = 1.0
@@ -181,6 +285,7 @@ def bg_book(h, w):
 
 REAL_BG = []
 STACK = 0.0
+ITEMS = 0.0
 
 
 def bg_real(h, w):
@@ -292,12 +397,32 @@ def apply_light(img, S):
     return img
 
 
+def item_quad(S, aspect):
+    """corners of a small item (3 - 35 % of the frame) with the given aspect (h / w), any rotation."""
+    area = rnd(0.03, 0.35)
+    ph = math.sqrt(area * S * S * aspect)
+    pw = ph / aspect
+    cx, cy = S / 2 + rnd(-0.25, 0.25) * S, S / 2 + rnd(-0.25, 0.25) * S
+    ang = math.radians(rnd(-30, 30) if random.random() < 0.7 else rnd(-90, 90))
+    pts = [[cx + x * math.cos(ang) - y * math.sin(ang), cy + x * math.sin(ang) + y * math.cos(ang)]
+           for x, y in [(-pw / 2, -ph / 2), (pw / 2, -ph / 2), (pw / 2, ph / 2), (-pw / 2, ph / 2)]]
+    return np.array(pts, np.float32) + np.random.uniform(-0.03, 0.03, (4, 2)).astype(np.float32) * S
+
+
 def sample(S):
     bg = background(S, S)
-    quad = random_quad(S)
-    dh = random.randint(500, 900)
-    dw = int(dh / rnd(1.25, 1.5))
-    doc = make_document(dw, dh).astype(np.float32)
+    if ITEMS > 0 and random.random() < ITEMS:
+        # v3.19: a ticket / tag / photo / card / certificate instead of an A4 page
+        aspect = random.choice([rnd(1.2, 1.6), rnd(1.6, 3.2), rnd(0.62, 0.85)])
+        dh = random.randint(400, 800)
+        dw = max(120, int(dh / aspect))
+        doc = np.asarray(make_item(dw, dh)).astype(np.float32)
+        quad = item_quad(S, dh / dw) if random.random() < 0.75 else random_quad(S)
+    else:
+        quad = random_quad(S)
+        dh = random.randint(500, 900)
+        dw = int(dh / rnd(1.25, 1.5))
+        doc = make_document(dw, dh).astype(np.float32)
     if random.random() < 0.3:
         # low-contrast case: paper about as bright as the background around it (white page on white cloth)
         bl = float(np.percentile(bg.mean(2), 60))
@@ -355,10 +480,12 @@ def main():
     ap.add_argument("--bg", default=None)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--stack", type=float, default=0.3, help="share of samples with other sheets under the page")
+    ap.add_argument("--items", type=float, default=0.0, help="share of small / colourful items (tickets, tags, photos, certificates)")
     ap.add_argument("--start", type=int, default=0, help="first sample index (to run several generators in parallel)")
     a = ap.parse_args()
-    global STACK
+    global STACK, ITEMS
     STACK = a.stack
+    ITEMS = a.items
     random.seed(a.seed)
     np.random.seed(a.seed)
     if a.bg:

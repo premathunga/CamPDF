@@ -516,3 +516,36 @@ Measured on the 63 real document photos and 35 background photos used throughout
   longer beaten by a strongly edged wrong quad (whole frame, lower sheet, table edge).
 - Held-out test photos (30): crop within 2 % of the diagonal 9 -> 12, within 5 % 20 -> 21, median error 2.9 -> 2.6 %.
   Tuned with PageNet v8 (`tools/ml/pagenet.bin` of run 20261203-152937) - ship that model with this version.
+
+## v3.19.0 - tickets, tags and photos at their size on A4
+- New **Size** button in Review: *Full page* (documents, as before) or the item on an A4 page with its long side
+  8.6 / 12 / 15.2 / 18 / 23 cm (or the guessed value), centred 2 cm from the top. A photo cannot show the real size,
+  so new pages get a guess (`Imaging.autoSizeMm`): narrow shapes (long / short >= 2.1: tickets, receipts, tags,
+  envelopes) get a 76 mm short side, printed photos (saturated mid-tones with dark areas) 6 x 4 in; everything
+  else stays a full page. Saved with the page (`PageItem.sizeMm`).
+- PageNet tools: `gen.py --items 0.3` adds small / colourful items (photos, tickets, tags, certificates) of any
+  aspect, 3 - 35 % of the frame; the label page has a **Colour** flag (key C) for pages that must stay in colour,
+  used to tune the automatic colour decision.
+- `DocDetect.MIN_AREA` (smallest page share of the frame, 0.08) is now a setting, for small items.
+- **Colour items stay in colour.** The automatic filter (`Imaging.autoFilter`) now measures, on the page's own paper
+  colour: clearly coloured pixels that are not blue / purple pen or stamps, the mean chroma, the paper tint and
+  "photo" mid-tones. Tickets, tags, photos, cream / coloured certificates, pages with colour logos or red seals get
+  Lighten (colour-true) instead of Magic. On 81 photos labelled with the new Colour flag: 36 of 51 colour items
+  found (before: about 19), no black-and-white document turned colour (also none of the 161 older pages). Still
+  missed: faint pink papers and pages whose only colour is a small blue logo - pick the filter by hand there.
+- `lab.py split` keeps copies / bursts of one shot (`x.jpg`, `x(1).jpg`, `x_1.jpg`) on the same side.
+
+## v3.20.0 - Magic first, colour on request
+- New pages get **Magic** (clean white pages - CamPDF is first of all for office documents). When a page looks like
+  a colour item (`Imaging.needsColour`: tickets, photos, colour / cream certificates, red seals and logos), Review
+  shows **"🎨 Looks like a colour item - Keep colour / No"**; one tap switches that page to the colour-true filter.
+- Settings → **Filter for new pages**: *Magic* (default), *Auto colour* (colour items go to colour by themselves),
+  *Colour* (every page). ID copies still always use Lighten.
+
+## v3.21.0 - collect the photos the automatic crop gets wrong (developer option)
+- Settings: tap the version line 7 times -> **Collect training data** (off by default). With it on, when the user
+  moves the automatic crop corners by >= 1.5 % of the photo diagonal (or detection found nothing), the original photo
+  and the corrected corners are kept in the app's private folder (`TrainingData`, at most 400). **Export ZIP**
+  writes them as `photo.jpg` + `labels/photo.json` - unzip into `tune/` and they are ready for `tools/ml` (labels in
+  photo pixels, TL TR BR BL; `auto` = what detection gave, `err` = how far off it was). **Clear** deletes them.
+  Nothing leaves the phone unless exported; the app still has no INTERNET permission.
