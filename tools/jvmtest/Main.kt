@@ -12,6 +12,8 @@ fun main(args: Array<String>) {
     pf("cd") { Imaging.MAGIC_CDARK = it }
     pf("mr") { Imaging.MAGIC_RED = it }
     pf("mg") { Imaging.MAGIC_GAMMA = it }; pf("ms") { Imaging.MAGIC_SHARP = it }; pf("gt") { Imaging.GAIN_TARGET = it }
+    pf("ns") { Imaging.NOISE_SCALE = it }; pf("nm") { Imaging.NOISE_MIN = it }; pf("dk") { Imaging.DN_K = it }; pf("dr") { Imaging.DN_RESID = it }
+    pf("nw") { Imaging.NW_K = it }; pf("nc") { Imaging.NC_K = it }; pf("gn") { Imaging.GN_MAX = it }; pf("cgm") { Imaging.CHROMA_GAIN_MAX = it }; pf("dn") { Imaging.denoise = it > 0f }
     System.getProperty("model")?.let { println("pagenet " + PageNet.load(java.io.File(it).readBytes())) }
     System.getProperty("bgDim")?.let { Imaging.bgDim = it.toInt() }; System.getProperty("bgDil")?.let { Imaging.bgDil = it.toInt() }
     System.getProperty("bgMode")?.let { Imaging.bgMode = it.toInt() }; System.getProperty("bgMed")?.let { Imaging.bgMed = it.toInt() }
@@ -36,13 +38,13 @@ fun main(args: Array<String>) {
     small.createGraphics().drawImage(bi.getScaledInstance(bi.width/4, bi.height/4, java.awt.Image.SCALE_SMOOTH), 0, 0, null)
     ImageIO.write(small, "jpg", File("${pre}_quad.jpg"))
     val t1 = System.currentTimeMillis()
-    val warped = Imaging.warp(src, corners, 3508)
+    val warped = Imaging.warp(src, corners, (System.getProperty("ws") ?: "3508").toInt())
     println("warp ${warped.width}x${warped.height} ${System.currentTimeMillis()-t1}ms")
     val wcopy = warped.copy(Bitmap.Config.ARGB_8888, true)
     for (m in modes) {
         val t2 = System.currentTimeMillis()
         val out = Imaging.applyFilter(wcopy.copy(Bitmap.Config.ARGB_8888, true), m, (System.getProperty("lvl") ?: "0").toInt())
-        println("$m ${System.currentTimeMillis()-t2}ms pageInk=${"%.0f".format(Imaging.lastPageInk)} faded=${"%.2f".format(Imaging.lastFaded)}")
+        println("$m ${System.currentTimeMillis()-t2}ms pageInk=${"%.0f".format(Imaging.lastPageInk)} faded=${"%.2f".format(Imaging.lastFaded)} noise=${"%.4f".format(Imaging.lastNoise)}")
         ImageIO.write(out.toImage(), "png", File("${pre}_$m.png"))
     }
 }

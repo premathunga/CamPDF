@@ -116,16 +116,18 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
 
-            // v3.20: filter for new pages - Magic for office documents, or colour
+            // v3.20 / v3.22: filter for new pages - Magic for office documents, or Colour (stored 0 / 2; an old 1 =
+            // "Auto colour" shows and works as Magic)
             AppCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Label(stringResource(R.string.default_filter))
+                    val colour = vm.defaultFilter == 2
                     Segmented(
-                        listOf(stringResource(R.string.filter_magic), stringResource(R.string.filter_auto_colour), stringResource(R.string.filter_colour)),
-                        vm.defaultFilter
-                    ) { vm.updateDefaultFilter(it) }
+                        listOf(stringResource(R.string.filter_magic), stringResource(R.string.filter_colour)),
+                        if (colour) 1 else 0
+                    ) { vm.updateDefaultFilter(if (it == 1) 2 else 0) }
                     Text(
-                        stringResource(when (vm.defaultFilter) { 1 -> R.string.default_filter_auto_d; 2 -> R.string.default_filter_colour_d; else -> R.string.default_filter_magic_d }),
+                        stringResource(if (colour) R.string.default_filter_colour_d else R.string.default_filter_magic_d),
                         color = c.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp
                     )
                 }

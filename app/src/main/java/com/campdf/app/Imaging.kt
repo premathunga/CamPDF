@@ -839,8 +839,23 @@ object Imaging {
     fun applyFilter(src: Bitmap, mode: FilterMode, magicLevel: Int = 0): Bitmap = when (mode) {
         FilterMode.ORIGINAL -> src
         FilterMode.LIGHTEN -> lighten(src)
-        FilterMode.BW -> cleanBorders(processBW(src).also { src.recycle() })
-        FilterMode.MAGIC -> cleanBorders(process(src, mode, magicLevel.coerceIn(-2, 2)).also { src.recycle() })
+        FilterMode.BW -> {
+            val d = denoise(src, noiseGrid(src))
+            if (d !== src) src.recycle()
+            cleanBorders(processBW(d).also { d.recycle() })
+        }
+        FilterMode.MAGIC -> {
+            val ng = noiseGrid(src)
+            val d = denoise(src, ng)
+            if (d !== src) src.recycle()
+            cleanBorders(process(d, mode, magicLevel.coerceIn(-2, 2), ng).also { d.recycle() })
+        }
+        FilterMode.NO_SHADOW -> {
+            val ng = noiseGrid(src)
+            val d = denoise(src, ng)
+            if (d !== src) src.recycle()
+            process(d, mode, 0, ng).also { d.recycle() }
+        }
         else -> process(src, mode).also { src.recycle() }
     }
 
@@ -1148,7 +1163,7 @@ object Imaging {
     @Volatile var FADED_FULL_AT = 80f     // ...at or below this: fully "faded" handling
     @Volatile var FADED_GAIN_LO = 12f
     @Volatile var FADED_GAIN_SPAN = 25f
-    @Volatile var FADED_GAIN_MAX = 4.5f
+    @Volatile var FADED_GAIN_MAX = 3.0f   // v3.22: was 4.5 - stretched paper blotches and made blurred text bold
     @Volatile var lastPageInk = 0f        // last measurement (tests / debugging only)
     @Volatile var lastFaded = 0f
     // v3.16 Magic strength steps (per slider step)
@@ -1158,6 +1173,165 @@ object Imaging {
     @Volatile var LEVEL_BLACK_UP = 0.07f     // stronger: black point up (ink darker, thin strokes bolder)
     @Volatile var LEVEL_BLACK_DOWN = 0.03f
     @Volatile var bgMed = 7
+
+    // ---------------------------------------------------------------------------------------------------------
+    // v3.22 camera noise. A photo taken in a dim office (high ISO on a small phone sensor) is grainy, and the
+    // light correction multiplies that grain by the same factor it brightens the paper: inside a hand / phone
+    // shadow the paper is lifted 2-3x, and the ink gain and the steep MAGIC tone curve then turned the grain into
+    // black speckles and green / purple blotches, and made every letter rough and bold. Now the grain is
+    // measured per cell, removed with an edge-keeping filter before the filter runs, and what is left of it
+    // decides how far the tone curve and the colour boost may go there. A clean photo is left untouched.
+    // ---------------------------------------------------------------------------------------------------------
+
+    /** Per-cell camera noise: [s] = sigma in raw 0..255 luma units, [pl] = the cell's paper luma. */
+    class NoiseGrid(val s: FloatArray, val pl: FloatArray, val gw: Int, val gh: Int, val w: Int, val h: Int, val level: Float) {
+        /** Relative noise (sigma / paper) at pixel x, y - after the light correction this is the grain on white paper. */
+        fun rel(x: Int, y: Int): Float {
+            val i = min(gh - 1, y * gh / h) * gw + min(gw - 1, x * gw / w)
+            return s[i] / pl[i].coerceAtLeast(20f)
+        }
+        fun raw(x: Int, y: Int): Float = s[min(gh - 1, y * gh / h) * gw + min(gw - 1, x * gw / w)]
+    }
+
+    @Volatile var denoise = true
+    @Volatile var NOISE_MIN = 0.008f     // median relative noise below this: clean photo, no denoising at all
+    @Volatile var DN_K = 2.6f            // neighbours within DN_K sigma of the centre pixel are averaged
+    @Volatile var DN_RESID = 0.45f       // share of the measured grain still there after denoising
+    @Volatile var NW_K = 4.5f            // tone curve: paper within NW_K residual sigma of white -> white
+    @Volatile var NC_K = 3.5f            // colour boost: chroma below NC_K residual sigma is grain, not ink
+    @Volatile var lastNoise = 0f         // tests / debugging
+    @Volatile var NOISE_SCALE = 2.5f     // block measurement -> grain of single pixels
+    @Volatile var CHROMA_GAIN_MAX = 1.5f  // colour dead-zone follows the ink gain up to this
+    @Volatile var GN_MAX = 0.05f         // ink gain is limited so the remaining grain stays below this
+    private fun noiseBlock(w: Int, h: Int) = max(1, (max(w, h) + 600) / 1200)
+
+    /**
+     * Noise per cell (about 1/48 of the long side), estimated from the 3x3 Laplacian (Immerkaer) on every second
+     * pixel: its 40th percentile is robust against the text in a cell (text edges are the large values).
+     */
+    fun noiseGrid(src: Bitmap): NoiseGrid {
+        val w = src.width
+        val h = src.height
+        val cell = max(16, max(w, h) / 48)
+        val gw = (w + cell - 1) / cell
+        val gh = (h + cell - 1) / cell
+        // phone noise reduction + JPEG leave the grain as soft blotches a few pixels wide, which a pixel-level
+        // Laplacian does not see: it is measured on blocks of bs x bs pixels (bs = 2 for a page of ~2400 px)
+        val bs = noiseBlock(w, h)
+        val bw = w / bs
+        val bh = h / bs
+        val lap = IntArray(gw * gh * 128)
+        val lum = IntArray(gw * gh * 64)
+        val next = java.util.concurrent.atomic.AtomicInteger(1)
+        val lock = Any()
+        runParallel {
+            val rows = IntArray(w * 3 * bs)
+            val l = FloatArray(bw * 3)
+            val myLap = IntArray(lap.size)
+            val myLum = IntArray(lum.size)
+            val inv = 1f / (bs * bs)
+            while (true) {
+                val by = next.getAndIncrement()
+                if (by >= bh - 1) break
+                src.getPixels(rows, 0, w, 0, (by - 1) * bs, w, 3 * bs)
+                java.util.Arrays.fill(l, 0f)
+                for (r in 0 until 3 * bs) {
+                    val o = (r / bs) * bw
+                    for (x in 0 until bw * bs) l[o + x / bs] += luma(rows[r * w + x]) * inv
+                }
+                val gy = min(gh - 1, by * bs / cell) * gw
+                for (x in 1 until bw - 1) {
+                    val a = l[x - 1] - 2f * l[x] + l[x + 1]
+                    val b = -2f * l[bw + x - 1] + 4f * l[bw + x] - 2f * l[bw + x + 1]
+                    val c = l[2 * bw + x - 1] - 2f * l[2 * bw + x] + l[2 * bw + x + 1]
+                    val ci = gy + min(gw - 1, x * bs / cell)
+                    myLap[ci * 128 + min(127, (abs(a + b + c) * 2f).toInt())]++
+                    myLum[ci * 64 + (l[bw + x].toInt() shr 2).coerceIn(0, 63)]++
+                }
+            }
+            synchronized(lock) {
+                for (i in lap.indices) lap[i] += myLap[i]
+                for (i in lum.indices) lum[i] += myLum[i]
+            }
+        }
+        val s = FloatArray(gw * gh)
+        val pl = FloatArray(gw * gh)
+        for (ci in 0 until gw * gh) {
+            var n = 0
+            for (v in 0 until 128) n += lap[ci * 128 + v]
+            if (n == 0) { s[ci] = 0f; pl[ci] = 255f; continue }
+            var acc = 0
+            var q = 127
+            for (v in 0 until 128) { acc += lap[ci * 128 + v]; if (acc >= n * 0.4f) { q = v; break } }
+            // |N(0, 6 sigma)|: 40th percentile = 0.5244 * 6 sigma (bins are half levels)
+            s[ci] = (q + 0.5f) * 0.5f / (0.5244f * 6f) * NOISE_SCALE
+            acc = 0
+            var p = 63
+            for (v in 0 until 64) { acc += lum[ci * 64 + v]; if (acc >= n * 0.9f) { p = v; break } }
+            pl[ci] = p * 4f + 2f
+        }
+        // median of 3x3 cells (cells full of text read too high); x20 because the median works on whole numbers
+        val sm = median2D(FloatArray(s.size) { min(255f, s[it] * 20f) }, gw, gh, 1).also { for (i in it.indices) it[i] /= 20f }
+        val rel = FloatArray(gw * gh) { sm[it] / pl[it].coerceAtLeast(20f) }.sorted()
+        val level = rel[rel.size / 2]
+        lastNoise = level
+        return NoiseGrid(sm, pl, gw, gh, w, h, level)
+    }
+
+    /**
+     * Edge-keeping "sigma" filter (Lee): every pixel becomes the mean colour of the 5x5 neighbours whose brightness
+     * is within DN_K sigma of its own - the grain on the paper and inside the strokes is averaged away, the
+     * stroke edges (far more than the grain apart) are not blurred. Returns [src] itself for a clean photo.
+     */
+    fun denoise(src: Bitmap, ng: NoiseGrid): Bitmap {
+        if (!denoise || ng.level < NOISE_MIN) return src
+        val w = src.width
+        val h = src.height
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val rows = 32
+        val bs = noiseBlock(w, h)
+        val r = 2 * bs               // 5 x 5 taps, bs pixels apart (the grain is bs pixels wide)
+        val nBlocks = (h + rows - 1) / rows
+        val nextBlock = java.util.concurrent.atomic.AtomicInteger(0)
+        runParallel {
+            val inBuf = IntArray(w * (rows + 2 * r))
+            val lb = FloatArray(w * (rows + 2 * r))
+            val outBuf = IntArray(w * rows)
+            while (true) {
+                val bi = nextBlock.getAndIncrement()
+                if (bi >= nBlocks) break
+                val y = bi * rows
+                val n = min(rows, h - y)
+                for (j in 0 until n + 2 * r) {
+                    val ry = (y - r + j).coerceIn(0, h - 1)
+                    src.getPixels(inBuf, j * w, w, 0, ry, w, 1)
+                }
+                for (i in 0 until w * (n + 2 * r)) lb[i] = luma(inBuf[i])
+                for (j in 0 until n) {
+                    val cy = y + j
+                    for (x in 0 until w) {
+                        val ci = (j + r) * w + x
+                        val t = DN_K * ng.raw(x, cy)
+                        val lc = lb[ci]
+                        var sr = 0; var sg = 0; var sb = 0; var cnt = 0
+                        for (dy in -r..r step bs) {
+                            val row = (j + r + dy) * w
+                            for (dx in -r..r step bs) {
+                                val xx = (x + dx).coerceIn(0, w - 1)
+                                if (abs(lb[row + xx] - lc) <= t) {
+                                    val p = inBuf[row + xx]
+                                    sr += (p shr 16) and 255; sg += (p shr 8) and 255; sb += p and 255; cnt++
+                                }
+                            }
+                        }
+                        outBuf[j * w + x] = (0xFF shl 24) or ((sr / cnt) shl 16) or ((sg / cnt) shl 8) or (sb / cnt)
+                    }
+                }
+                out.setPixels(outBuf, 0, w, 0, y, w, n)
+            }
+        }
+        return out
+    }
 
     private fun median2D(a: FloatArray, w: Int, h: Int, r: Int): FloatArray = percentile2D(a, w, h, r, 0.5f)
 
@@ -1630,10 +1804,12 @@ object Imaging {
      * MAGIC     : shadow removal + paper -> white, ink -> black (CamScanner "Magic Color")
      * BW        : shadow removal + sharpening + adaptive black/white (crisp text for printing / filing)
      */
-    private fun process(src: Bitmap, mode: FilterMode, level: Int = 0): Bitmap {
+    private fun process(src: Bitmap, mode: FilterMode, level: Int = 0, noise: NoiseGrid? = null): Bitmap {
         val w = src.width
         val h = src.height
         val useBg = true
+        // v3.22: grain left after denoising (relative to the paper); null / clean photo = no noise handling
+        val resid = if (noise == null || noise.level < NOISE_MIN) 0f else DN_RESID
         // Illumination map for every mode: it also tells how strong the shadows really are.
         val bg: BgMap = backgroundMap(src)
         val paper0 = paperLevel(bg)
@@ -1730,6 +1906,7 @@ object Imaging {
                     var normG = g.toFloat()
                     var normB = b.toFloat()
                     var lumScale = 1f
+                    var sgUsed = 1f
 
                     if (useBg) {
                         val xi = x0[x]
@@ -1770,11 +1947,17 @@ object Imaging {
                         normB = min(255f, (b / eB) * 255f)
                         lumScale = 255f / (paperL + (bL - paperL) * wt).coerceAtLeast(30f)
                         // v2.9.0: local ink level (washed-out print, ink inside shadows) stretched back to dark
-                        val sg = if (gain == null) 1f else {
+                        var sg = if (gain == null) 1f else {
                             val tg = gain[rowA + xi] * (1 - fxx) + gain[rowA + xi + 1] * fxx
                             val bg2 = gain[rowB + xi] * (1 - fxx) + gain[rowB + xi + 1] * fxx
                             tg * (1 - fy) + bg2 * fy
                         }
+                        // v3.22: the ink gain multiplies the grain too - limited so that it cannot print it as dots
+                        if (noise != null && resid > 0f && sg > 1f) {
+                            val g0 = resid * noise.raw(x, ry) * lumScale / 255f
+                            if (g0 > 0f) sg = min(sg, max(1f, GN_MAX / g0))
+                        }
+                        sgUsed = max(1f, sg)
                         if (sg > 1.01f) {
                             normR = (255f - (255f - normR) * sg).coerceAtLeast(0f)
                             normG = (255f - (255f - normG) * sg).coerceAtLeast(0f)
@@ -1783,6 +1966,8 @@ object Imaging {
                     }
 
                     val normL = normR * 0.299f + normG * 0.587f + normB * 0.114f
+                    // v3.22: the grain as it is now (after light correction and ink gain), 0..1 of white
+                    val grain = if (resid == 0f || noise == null) 0f else resid * noise.raw(x, ry) * lumScale / 255f * sgUsed
 
                     var rr: Int
                     var gg: Int
@@ -1848,8 +2033,10 @@ object Imaging {
                             // red ink (reference numbers, corrections, seals) is the palest of all in brightness
                             val redW = smooth01((min(normR - normG, normR - normB) / 255f - 0.03f) / 0.05f)
                             val l = (l0 - (MAGIC_CDARK + MAGIC_RED * redW) * max(0f, cm0 - 0.03f)).coerceAtLeast(0f)
-                            val t = ((l - mBlack) / (mWhite - mBlack)).coerceIn(0f, 1f)
-                            val lOut = if (l >= mWhite) 1f else t.pow(MAGIC_GAMMA)
+                            // v3.22: grainy paper (dim light, shadows) is whitened down to NW_K x the grain
+                            val wEff = min(mWhite, max(mBlack + 0.3f, 1f - NW_K * grain))
+                            val t = ((l - mBlack) / (wEff - mBlack)).coerceIn(0f, 1f)
+                            val lOut = if (l >= wEff) 1f else t.pow(MAGIC_GAMMA)
                             // v2.8.0: chroma dead-zone. A weak colour cast on black print (warm light, cheap
                             // toner) is not ink colour: below ~4% it is dropped, so printed text is neutral
                             // black; real pen / stamp colours (usually > 10%) keep the full boost.
@@ -1857,7 +2044,10 @@ object Imaging {
                             // v3.3.3: the dead-zone grows inside shadows: the light correction amplifies camera colour
                             // noise there by the same factor it brightens the paper (speckled yellow-green shadows)
                             val amp = (lumScale * paperL / 255f).coerceIn(1f, 3f)
-                            val k = MAGIC_CHROMA * smooth01((0.93f - l) / 0.25f) * smooth01((cMag - 0.035f * amp) / (0.05f * amp))
+                            // v3.22: ...and colour weaker than the remaining grain is grain (green / purple blotches)
+                            // ...and the ink gain stretches a weak paper tint (fluorescent light) just like the ink
+                            val dz = max(0.035f * amp * min(sgUsed, CHROMA_GAIN_MAX), NC_K * grain)
+                            val k = MAGIC_CHROMA * smooth01((0.93f - l) / 0.25f) * smooth01((cMag - dz) / (dz * 1.43f))
                             rr = ((lOut + cr * k) * 255f).toInt().coerceIn(0, 255)
                             gg = ((lOut + cg * k) * 255f).toInt().coerceIn(0, 255)
                             bb = ((lOut + cb * k) * 255f).toInt().coerceIn(0, 255)

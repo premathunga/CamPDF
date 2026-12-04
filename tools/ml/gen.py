@@ -286,6 +286,7 @@ def bg_book(h, w):
 REAL_BG = []
 STACK = 0.0
 ITEMS = 0.0
+NEIGHBOURS = 0.0
 
 
 def bg_real(h, w):
@@ -449,6 +450,27 @@ def sample(S):
             shd = cv2.GaussianBlur(m2, (0, 0), rnd(0.8, 2.5))
             bg *= (1 - 0.3 * np.roll(shd, random.randint(1, 3), 0) * rnd(0.3, 1.0))[..., None]
             bg = bg * (1 - m2[..., None]) + w2 * m2[..., None]
+    # v3.22: other sheets lying NEXT to / partly under the page on a desk, shifted far and turned (the app merged the
+    # page with them: white paper touching white paper). Only the top page is the label.
+    if NEIGHBOURS > 0 and random.random() < NEIGHBOURS:
+        c = quad.mean(0)
+        for _ in range(random.randint(1, 3)):
+            ang = math.radians(rnd(-45, 45))
+            d = np.array([math.cos(rnd(0, 2 * math.pi)), math.sin(rnd(0, 2 * math.pi))], np.float32)
+            span = float(np.linalg.norm(quad[2] - quad[0]))
+            shift = d * span * rnd(0.35, 0.85)
+            rot = np.array([[math.cos(ang), -math.sin(ang)], [math.sin(ang), math.cos(ang)]], np.float32)
+            q2 = ((quad - c) * rnd(0.85, 1.15)) @ rot.T + c + shift + np.random.uniform(-0.02, 0.02, (4, 2)).astype(np.float32) * S
+            nh, nw = random.randint(500, 900), 0
+            nw = int(nh / rnd(1.25, 1.5))
+            other = make_document(nw, nh).astype(np.float32) * rnd(0.9, 1.04)
+            src2 = np.array([[0, 0], [nw, 0], [nw, nh], [0, nh]], np.float32)
+            M2 = cv2.getPerspectiveTransform(src2, q2.astype(np.float32))
+            w2 = cv2.warpPerspective(other, M2, (S, S), flags=cv2.INTER_AREA)
+            m2 = cv2.warpPerspective(np.full((nh, nw), 255, np.uint8), M2, (S, S), flags=cv2.INTER_LINEAR).astype(np.float32) / 255
+            sh2 = cv2.GaussianBlur(m2, (0, 0), rnd(0.8, 3))
+            bg *= (1 - 0.3 * np.roll(sh2, random.randint(1, 3), 0) * rnd(0.3, 1.0))[..., None]
+            bg = bg * (1 - m2[..., None]) + w2 * m2[..., None]
     # paper edge: thin bright rim / slight drop shadow on the background
     a = mask.astype(np.float32)[..., None] / 255
     if random.random() < 0.75:
@@ -480,12 +502,14 @@ def main():
     ap.add_argument("--bg", default=None)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--stack", type=float, default=0.3, help="share of samples with other sheets under the page")
+    ap.add_argument("--neighbours", type=float, default=0.0, help="share of samples with other sheets next to / under the page")
     ap.add_argument("--items", type=float, default=0.0, help="share of small / colourful items (tickets, tags, photos, certificates)")
     ap.add_argument("--start", type=int, default=0, help="first sample index (to run several generators in parallel)")
     a = ap.parse_args()
-    global STACK, ITEMS
+    global STACK, ITEMS, NEIGHBOURS
     STACK = a.stack
     ITEMS = a.items
+    NEIGHBOURS = a.neighbours
     random.seed(a.seed)
     np.random.seed(a.seed)
     if a.bg:

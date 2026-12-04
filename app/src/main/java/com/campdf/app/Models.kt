@@ -38,9 +38,7 @@ data class PageItem(
      * A4 page with its long side this many millimetres - a photo cannot tell the real size, so this is a sensible
      * guess the user can change (Size in the Review screen).
      */
-    val sizeMm: Float = 0f,
-    /** v3.20: the page looks like a colour item but got Magic - Review offers to keep it in colour. */
-    val colorHint: Boolean = false
+    val sizeMm: Float = 0f
 )
 
 /** A signature placed on a page: centre (fx, fy) and width fw as fractions of the page; drawn after the filter. */

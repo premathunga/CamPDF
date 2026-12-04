@@ -39,8 +39,8 @@ class Prefs(context: Context) {
         set(v) { sp.edit().putInt("sort_mode", v).apply() }
 
     /**
-     * v3.20 filter for new pages: 0 = Magic (office documents, default), 1 = automatic colour (colour items get the
-     * colour-true filter), 2 = always colour (Lighten).
+     * v3.20 filter for new pages: 0 = Magic (office documents, default), 2 = Colour (the colour-true filter).
+     * 1 was "automatic colour" (v3.20-v3.21, removed in v3.22) and now counts as Magic.
      */
     var defaultFilter: Int
         get() = sp.getInt("default_filter", 0)

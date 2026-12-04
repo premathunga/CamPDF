@@ -490,7 +490,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val editIdx = cropEditIndex
         var sideways = false
         var autoSize = 0f
-        var colourItem = false
         viewModelScope.launch {
             busy = true
             val result = withContext(Dispatchers.Default) {
@@ -505,14 +504,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         // v3.10: a page lying sideways is pointed out (the user turns it with Rotate)
                         if (runCatching { Imaging.looksSideways(warped) }.getOrDefault(false)) sideways = true
                         if (!idMode) autoSize = runCatching { Imaging.autoSizeMm(warped) }.getOrDefault(0f)
-                        // v3.20: Magic by default (office documents first); colour only when chosen in Settings,
-                        // otherwise a colour item gets a "keep it in colour?" offer in Review
-                        colourItem = !idMode && runCatching { Imaging.needsColour(warped) }.getOrDefault(false)
-                        when (defaultFilter) {
-                            1 -> if (colourItem) FilterMode.LIGHTEN else FilterMode.MAGIC
-                            2 -> FilterMode.LIGHTEN
-                            else -> FilterMode.MAGIC
-                        }
+                        // v3.22: Magic for every page (office documents first); Colour only when chosen in Settings
+                        // or in the filter list. (The v3.20 automatic "colour item" guess is gone - it also flagged
+                        // ordinary office letters.) A stored 1 (old "Auto colour") counts as Magic.
+                        if (defaultFilter == 2) FilterMode.LIGHTEN else FilterMode.MAGIC
                     } finally { warped.recycle() }
                     Triple(id, f.absolutePath, auto)
                 }.getOrNull()
@@ -531,8 +526,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // v3.8.1 ID copies: Lighten - a plain, colour-true brightening. Magic / Enhance re-balance the light and
                 // turned the security print of a laminated NIC into strong orange / yellow (phone test); Lighten kept
                 // the card as it looks.
-                pages.add(PageItem(id, raw, basePath, corners, filter = if (idMode) FilterMode.LIGHTEN else auto, sizeMm = autoSize,
-                    colorHint = colourItem && auto == FilterMode.MAGIC))
+                pages.add(PageItem(id, raw, basePath, corners, filter = if (idMode) FilterMode.LIGHTEN else auto, sizeMm = autoSize))
                 if (cropQueue.isNotEmpty()) cropQueue.removeAt(0)
                 if (cropQueue.isEmpty()) {
                     selected = pages.lastIndex
@@ -595,13 +589,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFilter(mode: FilterMode) {
         val i = selected
-        pages.getOrNull(i)?.let { pages[i] = it.copy(filter = mode, colorHint = false) }
-    }
-
-    /** v3.20: "keep it in colour?" answered no. */
-    fun dismissColorHint() {
-        val i = selected
-        pages.getOrNull(i)?.let { if (it.colorHint) pages[i] = it.copy(colorHint = false) }
+        pages.getOrNull(i)?.let { pages[i] = it.copy(filter = mode) }
     }
 
     /** v3.19: size of the current page on A4 (0 = full page, else the item's long side in mm). */
@@ -1175,7 +1163,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val j = JSONObject()
             j.put("id", p.id); j.put("raw", p.rawPath); j.put("base", p.basePath)
             p.corners?.let { c -> j.put("corners", JSONArray().apply { c.forEach { put(it.toDouble()) } }) }
-            j.put("rot", p.rotation); j.put("filter", p.filter.name); j.put("rev", p.rev); j.put("exactA4", p.exactA4); j.put("mlvl", p.magicLevel); j.put("size", p.sizeMm.toDouble()); j.put("chint", p.colorHint)
+            j.put("rot", p.rotation); j.put("filter", p.filter.name); j.put("rev", p.rev); j.put("exactA4", p.exactA4); j.put("mlvl", p.magicLevel); j.put("size", p.sizeMm.toDouble())
             val st = JSONArray()
             for (s in p.stamps) st.put(JSONObject().put("p", s.sigPath).put("fx", s.fx.toDouble()).put("fy", s.fy.toDouble()).put("fw", s.fw.toDouble()))
             j.put("stamps", st)
@@ -1219,8 +1207,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         j.getLong("id"), j.getString("raw"), base, corners, j.optInt("rot"),
                         runCatching { FilterMode.valueOf(j.getString("filter")) }.getOrDefault(FilterMode.MAGIC),
                         j.optInt("rev"), stamps, j.optBoolean("exactA4"), j.optInt("mlvl").coerceIn(-2, 2),
-                        j.optDouble("size", 0.0).toFloat().coerceIn(0f, 290f),
-                        j.optBoolean("chint")
+                        j.optDouble("size", 0.0).toFloat().coerceIn(0f, 290f)
                     )
                 )
             }

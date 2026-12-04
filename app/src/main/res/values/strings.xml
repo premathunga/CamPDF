@@ -64,7 +64,6 @@
     <string name="filter_original">Original</string>
     <string name="filter_magic">Magic</string>
     <string name="filter_bw">B&amp;W</string>
-    <string name="filter_lighten">Lighten</string>
     <string name="discard_title">Discard scan?</string>
     <string name="discard_msg">Your scanned pages have not been saved as a PDF yet.</string>
     <string name="discard">Discard</string>
@@ -127,15 +126,10 @@
     <string name="training_none">No photos kept yet</string>
     <string name="training_exported">Exported %1$d photos</string>
     <string name="dev_unlocked">Developer options on</string>
-    <string name="colour_hint">🎨 Looks like a colour item (ticket, photo, certificate)</string>
-    <string name="colour_hint_yes">Keep colour</string>
-    <string name="colour_hint_no">No</string>
     <string name="default_filter">Filter for new pages</string>
-    <string name="filter_auto_colour">Auto colour</string>
     <string name="filter_colour">Colour</string>
-    <string name="default_filter_magic_d">Clean white pages for office documents. Colour items get an offer to keep their colour.</string>
-    <string name="default_filter_auto_d">Documents get Magic; tickets, photos and colour certificates stay in colour automatically.</string>
-    <string name="default_filter_colour_d">Every page keeps its colours (Lighten).</string>
+    <string name="default_filter_magic_d">Clean white pages for office documents. Pick Colour in the filter list for any page that should keep its colours.</string>
+    <string name="default_filter_colour_d">Every page keeps its colours.</string>
     <string name="filter_applied_all">Filter applied to all %1$d pages</string>
     <string name="sort_by">Sort</string>
     <string name="sort_newest">Newest first</string>

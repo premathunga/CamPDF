@@ -549,3 +549,22 @@ Measured on the 63 real document photos and 35 background photos used throughout
   writes them as `photo.jpg` + `labels/photo.json` - unzip into `tune/` and they are ready for `tools/ml` (labels in
   photo pixels, TL TR BR BL; `auto` = what detection gave, `err` = how far off it was). **Clear** deletes them.
   Nothing leaves the phone unless exported; the app still has no INTERNET permission.
+
+## v3.22.0 - dim-light photos: no more dark blotches, speckles and bold text
+- Photos taken in a dim office (high ISO, small sensor) are grainy, and Magic multiplied that grain: the light
+  correction lifts shadowed paper 2-3x, and the faded-page ink gain (v3.15, up to 4.5x) and the steep tone curve then
+  printed it as black speckles, green / purple blotches and thick rough letters.
+- `Imaging.noiseGrid`: the grain is measured per cell (Laplacian on 2x2 blocks - phone noise reduction leaves it as
+  soft blotches). `Imaging.denoise`: an edge-keeping sigma filter (5x5 taps) removes it before Magic / BW / No shadow
+  run; clean photos (median noise < `NOISE_MIN`) are not touched.
+- Magic now knows how much grain is left at each pixel: the ink gain is capped so it cannot print it (`GN_MAX`), the
+  white point drops on grainy paper (`NW_K`), and colour weaker than the grain / the stretched paper tint is not
+  boosted (`NC_K`, `CHROMA_GAIN_MAX` - the teal / green patches of fluorescent-lit pages).
+- Faded-page ink gain limited to 3x (was 4.5x): it stretched paper texture into grey halos and made blurred text bold.
+- Tested on the 12 v3.21 PDFs that came out dark and blotchy (tools/jvmtest Main: `-Dws=2400 -Dquad=...`, knobs
+  `-Dns -Dnm -Ddk -Ddr -Dnw -Dnc -Dgn -Dcgm -Ddn=0`); clean photos give the same result as before.
+- The v3.20 "🎨 Looks like a colour item - Keep colour / No" offer is removed: the automatic colour guess also
+  flagged ordinary office letters, and the offer was easy to miss. Every new page gets Magic; **Colour** (the
+  colour-true filter, formerly "Lighten") is now second in the filter list for any page that should keep its colours.
+  Settings → Filter for new pages: *Magic* or *Colour* ("Auto colour" removed; a stored Auto colour counts as Magic).
+  `Imaging.needsColour` stays for tools/jvmtest/AutoTest only.

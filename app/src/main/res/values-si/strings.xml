@@ -63,7 +63,6 @@
     <string name="filter_original">මුල්</string>
     <string name="filter_magic">Magic</string>
     <string name="filter_bw">කළු-සුදු</string>
-    <string name="filter_lighten">ආලෝකමත්</string>
     <string name="discard_title">ස්කෑන් එක ඉවත දමන්නද?</string>
     <string name="discard_msg">ඔබේ ස්කෑන් කළ පිටු තවම PDF ලෙස සුරැකී නැත.</string>
     <string name="discard">ඉවත දමන්න</string>
@@ -126,15 +125,10 @@
     <string name="training_none">තවම photos නැත</string>
     <string name="training_exported">photos %1$d ක් export කළා</string>
     <string name="dev_unlocked">Developer options on කළා</string>
-    <string name="colour_hint">🎨 පාට අයිතමයක් වගේ (ටිකට්, photo, සහතිකය)</string>
-    <string name="colour_hint_yes">පාටින් තියන්න</string>
-    <string name="colour_hint_no">එපා</string>
     <string name="default_filter">අලුත් පිටු වල filter එක</string>
-    <string name="filter_auto_colour">ස්වයං පාට</string>
     <string name="filter_colour">පාට</string>
-    <string name="default_filter_magic_d">කාර්යාල ලේඛන වලට පිරිසිදු සුදු පිටු. පාට අයිතම වලට පාටින් තියන්න යෝජනාවක් ලැබේ.</string>
-    <string name="default_filter_auto_d">ලේඛන වලට Magic; ටිකට්, photos, පාට සහතික ස්වයංක්‍රීයව පාටින්ම.</string>
-    <string name="default_filter_colour_d">හැම පිටුවක්ම තම පාටින්ම (Lighten).</string>
+    <string name="default_filter_magic_d">කාර්යාල ලේඛන වලට පිරිසිදු සුදු පිටු. පාටින් ඕන පිටුවකට filter ලැයිස්තුවෙන් පාට තෝරන්න.</string>
+    <string name="default_filter_colour_d">හැම පිටුවක්ම තම පාටින්ම.</string>
     <string name="filter_applied_all">පිටු %1$d ටම filter එක යෙදුවා</string>
     <string name="sort_by">පෙළගස්වන්න</string>
     <string name="sort_newest">අලුත්ම ඒවා මුලට</string>

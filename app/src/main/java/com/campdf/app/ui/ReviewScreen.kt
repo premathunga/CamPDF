@@ -156,22 +156,6 @@ fun ReviewScreen(vm: AppViewModel) {
             }
         }
 
-        if (page != null && page.colorHint && page.filter == FilterMode.MAGIC) {
-            // v3.20: a ticket / photo / certificate got the document filter - one tap keeps it in colour
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(c.primaryContainer)
-                    .padding(start = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(stringResource(R.string.colour_hint), color = c.onPrimaryContainer, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { vm.setFilter(FilterMode.LIGHTEN) }) { Text(stringResource(R.string.colour_hint_yes)) }
-                TextButton(onClick = { vm.dismissColorHint() }) { Text(stringResource(R.string.colour_hint_no)) }
-            }
-        }
         if (filterOpen && page != null && pages.size > 1) {
             // v3.4.3: one tap gives all pages the filter chosen for this page
             TextButton(
@@ -189,7 +173,8 @@ fun ReviewScreen(vm: AppViewModel) {
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(FilterMode.values().toList()) { mode ->
+                // v3.22: Magic first, then Colour (the colour-true filter, was "Lighten") for whoever wants colour
+                items(FILTER_ORDER) { mode ->
                     FilterThumb(page, mode, page.filter == mode) { vm.setFilter(mode) }
                 }
             }
@@ -287,11 +272,15 @@ fun ReviewScreen(vm: AppViewModel) {
     }
 }
 
+private val FILTER_ORDER = listOf(
+    FilterMode.MAGIC, FilterMode.LIGHTEN, FilterMode.BW, FilterMode.NO_SHADOW, FilterMode.ENHANCE, FilterMode.ORIGINAL
+)
+
 @Composable
 private fun filterLabel(mode: FilterMode): String = stringResource(
     when (mode) {
         FilterMode.ORIGINAL -> R.string.filter_original
-        FilterMode.LIGHTEN -> R.string.filter_lighten
+        FilterMode.LIGHTEN -> R.string.filter_colour
         FilterMode.ENHANCE -> R.string.filter_enhance
         FilterMode.NO_SHADOW -> R.string.filter_noshadow
         FilterMode.BW -> R.string.filter_bw

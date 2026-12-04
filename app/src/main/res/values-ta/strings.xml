@@ -63,7 +63,6 @@
     <string name="filter_original">அசல்</string>
     <string name="filter_magic">மேஜிக்</string>
     <string name="filter_bw">கருப்பு-வெள்ளை</string>
-    <string name="filter_lighten">பிரகாசம்</string>
     <string name="discard_title">ஸ்கேனை நிராகரிக்கவா?</string>
     <string name="discard_msg">ஸ்கேன் செய்த பக்கங்கள் இன்னும் PDF ஆக சேமிக்கப்படவில்லை.</string>
     <string name="discard">நிராகரி</string>
@@ -126,15 +125,10 @@
     <string name="training_none">இன்னும் புகைப்படங்கள் இல்லை</string>
     <string name="training_exported">%1$d புகைப்படங்கள் ஏற்றுமதி செய்யப்பட்டன</string>
     <string name="dev_unlocked">டெவலப்பர் விருப்பங்கள் இயக்கப்பட்டன</string>
-    <string name="colour_hint">🎨 வண்ணப் பொருள் போல் தெரிகிறது (டிக்கெட், புகைப்படம், சான்றிதழ்)</string>
-    <string name="colour_hint_yes">வண்ணத்தில் வை</string>
-    <string name="colour_hint_no">வேண்டாம்</string>
     <string name="default_filter">புதிய பக்கங்களுக்கான வடிகட்டி</string>
-    <string name="filter_auto_colour">தானியங்கி வண்ணம்</string>
     <string name="filter_colour">வண்ணம்</string>
-    <string name="default_filter_magic_d">அலுவலக ஆவணங்களுக்கு சுத்தமான வெள்ளைப் பக்கங்கள். வண்ணப் பொருட்களுக்கு வண்ணத்தை வைக்க பரிந்துரை.</string>
-    <string name="default_filter_auto_d">ஆவணங்களுக்கு Magic; டிக்கெட், புகைப்படம், வண்ணச் சான்றிதழ்கள் தானாக வண்ணத்தில்.</string>
-    <string name="default_filter_colour_d">ஒவ்வொரு பக்கமும் தன் வண்ணத்துடன் (Lighten).</string>
+    <string name="default_filter_magic_d">அலுவலக ஆவணங்களுக்கு சுத்தமான வெள்ளைப் பக்கங்கள். வண்ணம் வேண்டிய பக்கத்துக்கு வடிகட்டி பட்டியலில் வண்ணம் தேர்வு செய்யவும்.</string>
+    <string name="default_filter_colour_d">ஒவ்வொரு பக்கமும் தன் வண்ணத்துடன்.</string>
     <string name="filter_applied_all">அனைத்து %1$d பக்கங்களுக்கும் வடிகட்டி பயன்படுத்தப்பட்டது</string>
     <string name="sort_by">வரிசைப்படுத்து</string>
     <string name="sort_newest">புதியவை முதலில்</string>
